@@ -1,0 +1,261 @@
+{
+  "schema": "council-rulepack/1.0",
+  "id": "gyeongnam-localcreator-2026",
+  "name": "경남대 로컬크리에이터학과 학생회 (총대의원회 결의 2026)",
+  "org": {
+    "university": "경남대학교",
+    "college": "미래라이프대학",
+    "department": "로컬크리에이터학과",
+    "council": "총대의원회",
+    "logoText": "로컬크리에이터학과 학생회"
+  },
+  "deadlines": {
+    "plan_budget": {
+      "label": "기획안·예산안 제출",
+      "anchor": "event_start",
+      "direction": "before",
+      "count": 4,
+      "includeAnchorAsDay1": true,
+      "excludeWeekendsHolidays": true,
+      "time": "23:59",
+      "ruleId": "R-01"
+    },
+    "settlement_report": {
+      "label": "결산안·결과보고서 제출",
+      "anchor": "event_end",
+      "direction": "after",
+      "count": 7,
+      "includeAnchorAsDay1": true,
+      "excludeWeekendsHolidays": true,
+      "time": "23:59",
+      "ruleId": "R-02"
+    },
+    "plan_update": {
+      "label": "사업 계획서 최신화",
+      "anchor": "event_end",
+      "direction": "after",
+      "count": 7,
+      "excludeWeekendsHolidays": true,
+      "ruleId": "R-03"
+    },
+    "plan_change_approval": {
+      "label": "사업 계획서 변경 승인",
+      "anchor": "event_start",
+      "direction": "before",
+      "count": 4,
+      "excludeWeekendsHolidays": true,
+      "ruleId": "R-04"
+    },
+    "receipt_sign": {
+      "label": "영수증 서명",
+      "anchor": "payment_date",
+      "direction": "after",
+      "count": 7,
+      "excludeWeekendsHolidays": true,
+      "ruleId": "R-05"
+    },
+    "ledger_entry": {
+      "label": "전자장부 작성",
+      "anchor": "payment_date",
+      "direction": "after",
+      "count": 7,
+      "excludeWeekendsHolidays": true,
+      "ruleId": "R-05"
+    },
+    "transfer_confirmation": {
+      "anchor": "audit_submit",
+      "offsetBusinessDays": -1,
+      "note": "감사 자료 제출 1일 전까지 서명",
+      "ruleId": "R-06"
+    },
+    "submission_window_minutes": 150,
+    "audit_timeline": {
+      "noticeBeforeDays": 7,
+      "noticeIncludesWeekend": true,
+      "reviewDays": 2,
+      "hearingOffsetDays": 2,
+      "hearingTime": "18:30",
+      "resultOffsetDays": 1,
+      "objectionWindow": "09:00-20:30"
+    },
+    "kYoulifeWriteWindow": "00:00-23:29"
+  },
+  "holidays": {
+    "source": "builtin-kr+manual",
+    "manual": []
+  },
+  "budget": {
+    "varianceWarnPct": 15,
+    "currency": "KRW",
+    "thousandsComma": true
+  },
+  "penalty": {
+    "lateLimit": 3,
+    "lateExceedResult": "경고",
+    "cautionToWarning": 2,
+    "warningsToResign": 2,
+    "warningsToImpeach": 3,
+    "excellentDeduct": 1,
+    "baseline": "양호"
+  },
+  "dues": {
+    "amount": 75000,
+    "labels": {
+      "24": 75000,
+      "25": 75000,
+      "26": 150000
+    },
+    "note": "2026 실제 납부액 기준 — [확인 필요] 연도별 금액"
+  },
+  "documents": {
+    "kinds": [
+      "기획안",
+      "예산안",
+      "결산안",
+      "결과보고서"
+    ],
+    "resultPhotos": {
+      "event": 4,
+      "items": 20
+    },
+    "statuses": {
+      "printable": [
+        "승인",
+        "미제출",
+        "기한미준수"
+      ],
+      "notPrintable": [
+        "취소",
+        "승인전"
+      ]
+    }
+  },
+  "ledger": {
+    "receiptNoFormat": "MM-DD-NN",
+    "expenseReasons": [
+      "일반",
+      "할인",
+      "수수료"
+    ],
+    "paymentTypes": [
+      "계좌이체",
+      "카드결제",
+      "현금결제"
+    ],
+    "cashAllowed": false,
+    "shippingAs": "수수료",
+    "specialNoteMarker": "*"
+  },
+  "receipts": {
+    "requiredCardFields": [
+      "품목",
+      "수량",
+      "단가",
+      "총액",
+      "상호명",
+      "사업자등록번호",
+      "대표자명",
+      "주소",
+      "날짜",
+      "전화번호"
+    ],
+    "requiredSimpleFields": [
+      "품목",
+      "수량",
+      "단가",
+      "총액",
+      "상호명",
+      "사업자등록번호",
+      "대표자명",
+      "주소",
+      "날짜",
+      "전화번호",
+      "대표자직인",
+      "마감선"
+    ],
+    "forbiddenMerchantKeywords": [
+      "다이소"
+    ],
+    "forbiddenWithMartKeyword": [
+      "롯데마트"
+    ],
+    "simpleReceiptDiscouraged": true,
+    "requiredColorPrint": true,
+    "backgroundGraphics": true
+  },
+  "audit": {
+    "kinds": [
+      {
+        "id": "regular",
+        "name": "정기 감사",
+        "windows": [
+          "05-하순~06-초",
+          "12-초"
+        ],
+        "when": "모든 학우 참여 행사 후(대동제·시월제 등)"
+      },
+      {
+        "id": "vacation",
+        "name": "방중 감사",
+        "windows": [
+          "03-초~중순",
+          "09-초"
+        ],
+        "when": "방학 중 행사 후"
+      },
+      {
+        "id": "unit",
+        "name": "단위 감사",
+        "when": "신청자에 한함(야구장 관람·한마컵 등)"
+      },
+      {
+        "id": "special",
+        "name": "특별 감사",
+        "when": "부정 발각·제보·자료 부재·청문회 불성실(1차 경고 후)"
+      }
+    ],
+    "binderOrder": [
+      "통장사본(첫장: 서약서)+통장원본",
+      "전자장부(첫장: 전자 사업계획서)",
+      "영수증 원본",
+      "영수증 사본",
+      "발신 문서",
+      "이체 내역서"
+    ],
+    "alwaysSubmit": [
+      "발신 문서",
+      "전자 장부",
+      "명세표 및 영수증"
+    ],
+    "criteria": [
+      "정책·공약 실천 정도",
+      "행사 실용성·대중성(학우 참여도)",
+      "예산 운영의 경제성·평균성",
+      "세입·세출의 계획성",
+      "학생 회비·사업비의 적합한 사용성",
+      "학생 회비·기타 수입·지출 내역(후원금 등)",
+      "장부의 실질적 관리 상태",
+      "문서 관리 세칙에 준한 문서 관리"
+    ]
+  },
+  "approvers": {
+    "note": "조직도·승인자 정보는 마스킹된 역할만 저장(개인 연락처는 옵션)",
+    "writerRoles": [
+      "자치기구장",
+      "사(총)무"
+    ],
+    "defaultApproverRole": "담당 대의원",
+    "channels": {
+      "representative": "",
+      "auditor": "",
+      "advisor": ""
+    }
+  },
+  "folders": {
+    "handover": "00_인수인계_회칙",
+    "minutes": "01_회의록",
+    "events": "02_행사_기획_운영",
+    "notice": "03_공지_홍보",
+    "budget": "04_예산_정산"
+  }
+}

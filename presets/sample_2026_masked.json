@@ -1,0 +1,1618 @@
+{
+  "schema": "council-sample/1.0",
+  "title": "2026 실제 사업 3건 비식별 역검증 데이터 (마스킹)",
+  "note": "2026년 9~12월 실제 승인 사업 3건의 비식별 요약. 실명·연락처·계좌는 포함하지 않음. 금액·날짜·번호는 실제 값 그대로.",
+  "state": {
+    "settings": {
+      "bankBalance": 2088646
+    },
+    "org": [],
+    "events": [
+      {
+        "id": "e1",
+        "name": "로컬 브랜딩 현장 체험 및 탐구",
+        "startDate": "2026-10-24",
+        "endDate": "2026-10-24",
+        "place": "창원 율티마을",
+        "audience": "로컬크리에이터학과 학우",
+        "kind": "단발",
+        "budgetPlanned": 300000,
+        "progressPct": 100,
+        "purpose": "로컬 브랜딩 현장 탐방을 통해 성공 요인을 분석하고 우수 사례를 벤치마킹하며, 현장 소통과 지역 활성화 아이디어를 발굴한다.",
+        "noticeDeadline": "",
+        "noticeContact": "",
+        "periodText": "9월~10월",
+        "status": "종료"
+      },
+      {
+        "id": "e2",
+        "name": "미래 라이프 대학 체육 대회",
+        "startDate": "2026-10-31",
+        "endDate": "2026-10-31",
+        "place": "경남대 체육관",
+        "audience": "로컬크리에이터학과 학우",
+        "kind": "단발",
+        "budgetPlanned": 700000,
+        "progressPct": 100,
+        "purpose": "친목 도모와 학업 스트레스 해소, 협동심 함양, 건전한 경쟁을 목표로 미래라이프대학 체육대회를 개최한다.",
+        "noticeDeadline": "",
+        "noticeContact": "",
+        "periodText": "10월~11월",
+        "status": "종료"
+      },
+      {
+        "id": "e3",
+        "name": "로컬 크리에이터 학과 종강 페스타",
+        "startDate": "2026-12-14",
+        "endDate": "2026-12-14",
+        "place": "고운관 206호 강의실 및 불낙명가",
+        "audience": "로컬크리에이터학과 학우",
+        "kind": "단발",
+        "budgetPlanned": 800000,
+        "progressPct": 100,
+        "purpose": "학업 스트레스 해소와 학우 간 유대감 형성, 건전한 놀이 문화 조성을 위해 종강 페스타를 진행한다.",
+        "noticeDeadline": "",
+        "noticeContact": "",
+        "periodText": "11월~12월",
+        "status": "종료"
+      }
+    ],
+    "docs": [
+      {
+        "id": "d_e1_plan",
+        "eventId": "e1",
+        "kind": "기획안",
+        "status": "승인",
+        "submittedAt": "2026-10-19",
+        "approvedAt": "2026-10-19",
+        "payload": {},
+        "writerRole": "자치기구장",
+        "approverRole": "담당 대의원",
+        "photosEvent": 0,
+        "photosItems": 0
+      },
+      {
+        "id": "d_e1_budget",
+        "eventId": "e1",
+        "kind": "예산안",
+        "status": "기한미준수",
+        "submittedAt": "2026-10-23",
+        "approvedAt": "",
+        "payload": {
+          "incomeItems": [],
+          "expenseItems": [
+            {
+              "vendor": "아라가야 냉면 창포점",
+              "content": "식사",
+              "lines": [
+                {
+                  "reason": "일반",
+                  "item": "갈비탕",
+                  "unit": 13000,
+                  "qty": 10
+                },
+                {
+                  "reason": "일반",
+                  "item": "육계장",
+                  "unit": 12000,
+                  "qty": 5
+                },
+                {
+                  "reason": "일반",
+                  "item": "석쇠 불고기",
+                  "unit": 18000,
+                  "qty": 5
+                },
+                {
+                  "reason": "일반",
+                  "item": "만두",
+                  "unit": 5000,
+                  "qty": 4
+                }
+              ]
+            }
+          ]
+        },
+        "writerRole": "자치기구장",
+        "approverRole": "담당 대의원",
+        "photosEvent": 0,
+        "photosItems": 0
+      },
+      {
+        "id": "d_e1_closing",
+        "eventId": "e1",
+        "kind": "결산안",
+        "status": "승인",
+        "submittedAt": "2026-10-28",
+        "approvedAt": "2026-10-28",
+        "payload": {
+          "incomeItems": [],
+          "expenseItems": [
+            {
+              "vendor": "아라가야 냉면 창포점",
+              "content": "식사",
+              "lines": [
+                {
+                  "reason": "일반",
+                  "item": "소 석쇠 불고기",
+                  "unit": 18000,
+                  "qty": 6
+                },
+                {
+                  "reason": "일반",
+                  "item": "갈비탕",
+                  "unit": 13000,
+                  "qty": 4
+                },
+                {
+                  "reason": "일반",
+                  "item": "회 냉면",
+                  "unit": 15000,
+                  "qty": 3
+                },
+                {
+                  "reason": "일반",
+                  "item": "육계장",
+                  "unit": 12000,
+                  "qty": 2
+                }
+              ]
+            }
+          ]
+        },
+        "writerRole": "자치기구장",
+        "approverRole": "담당 대의원",
+        "photosEvent": 0,
+        "photosItems": 0
+      },
+      {
+        "id": "d_e1_report",
+        "eventId": "e1",
+        "kind": "결과보고서",
+        "status": "승인",
+        "submittedAt": "2026-10-28",
+        "approvedAt": "2026-10-28",
+        "photosEvent": 4,
+        "photosItems": 6,
+        "payload": {
+          "photosEvent": 4,
+          "photosItems": 6
+        },
+        "writerRole": "자치기구장",
+        "approverRole": "담당 대의원"
+      },
+      {
+        "id": "d_e2_plan",
+        "eventId": "e2",
+        "kind": "기획안",
+        "status": "승인",
+        "submittedAt": "2026-10-23",
+        "approvedAt": "2026-10-23",
+        "payload": {},
+        "writerRole": "자치기구장",
+        "approverRole": "담당 대의원",
+        "photosEvent": 0,
+        "photosItems": 0
+      },
+      {
+        "id": "d_e2_budget",
+        "eventId": "e2",
+        "kind": "예산안",
+        "status": "기한미준수",
+        "submittedAt": "2026-10-28",
+        "approvedAt": "",
+        "payload": {
+          "incomeItems": [],
+          "expenseItems": [
+            {
+              "vendor": "세움 디자인",
+              "content": "현수막 및 응원 도구",
+              "lines": [
+                {
+                  "reason": "일반",
+                  "item": "현수막(90*90)",
+                  "unit": 11000,
+                  "qty": 4
+                },
+                {
+                  "reason": "일반",
+                  "item": "미러천",
+                  "unit": 3000,
+                  "qty": 30
+                }
+              ]
+            },
+            {
+              "vendor": "새마을식당",
+              "content": "단체 식사",
+              "lines": [
+                {
+                  "reason": "일반",
+                  "item": "연탄 불고기",
+                  "unit": 10900,
+                  "qty": 20
+                },
+                {
+                  "reason": "일반",
+                  "item": "훈제 막창",
+                  "unit": 11000,
+                  "qty": 18
+                },
+                {
+                  "reason": "일반",
+                  "item": "냉 김치말이국수",
+                  "unit": 6000,
+                  "qty": 1
+                },
+                {
+                  "reason": "일반",
+                  "item": "음료수",
+                  "unit": 2000,
+                  "qty": 6
+                },
+                {
+                  "reason": "일반",
+                  "item": "공기밥",
+                  "unit": 1000,
+                  "qty": 3
+                }
+              ]
+            },
+            {
+              "vendor": "노랑 통닭",
+              "content": "간식",
+              "lines": [
+                {
+                  "reason": "일반",
+                  "item": "노랑 3종 세트(순살)",
+                  "unit": 24000,
+                  "qty": 5
+                }
+              ]
+            }
+          ]
+        },
+        "writerRole": "자치기구장",
+        "approverRole": "담당 대의원",
+        "photosEvent": 0,
+        "photosItems": 0
+      },
+      {
+        "id": "d_e2_closing",
+        "eventId": "e2",
+        "kind": "결산안",
+        "status": "승인",
+        "submittedAt": "2026-11-01",
+        "approvedAt": "2026-11-01",
+        "payload": {
+          "incomeItems": [],
+          "expenseItems": [
+            {
+              "vendor": "세움 디자인",
+              "content": "현수막 및 응원 용품 인쇄",
+              "lines": [
+                {
+                  "reason": "일반",
+                  "item": "현수막(사방편칭)",
+                  "unit": 11000,
+                  "qty": 4
+                },
+                {
+                  "reason": "일반",
+                  "item": "미러천",
+                  "unit": 2750,
+                  "qty": 30
+                }
+              ]
+            },
+            {
+              "vendor": "노랑 통닭",
+              "content": "간식",
+              "lines": [
+                {
+                  "reason": "일반",
+                  "item": "노랑 3종 세트(순살)",
+                  "unit": 24000,
+                  "qty": 5
+                }
+              ]
+            },
+            {
+              "vendor": "새마을식당(마산경남대점)",
+              "content": "단체 식사",
+              "lines": [
+                {
+                  "reason": "일반",
+                  "item": "연탄 불고기",
+                  "unit": 10900,
+                  "qty": 20
+                },
+                {
+                  "reason": "일반",
+                  "item": "공기밥",
+                  "unit": 1000,
+                  "qty": 1
+                },
+                {
+                  "reason": "일반",
+                  "item": "훈제 막창",
+                  "unit": 11000,
+                  "qty": 18
+                },
+                {
+                  "reason": "일반",
+                  "item": "냉 김치말이국수",
+                  "unit": 6000,
+                  "qty": 1
+                },
+                {
+                  "reason": "일반",
+                  "item": "음료수",
+                  "unit": 2000,
+                  "qty": 6
+                }
+              ]
+            }
+          ]
+        },
+        "writerRole": "자치기구장",
+        "approverRole": "담당 대의원",
+        "photosEvent": 0,
+        "photosItems": 0
+      },
+      {
+        "id": "d_e2_report",
+        "eventId": "e2",
+        "kind": "결과보고서",
+        "status": "승인",
+        "submittedAt": "2026-11-01",
+        "approvedAt": "2026-11-01",
+        "photosEvent": 4,
+        "photosItems": 12,
+        "payload": {
+          "photosEvent": 4,
+          "photosItems": 12
+        },
+        "writerRole": "자치기구장",
+        "approverRole": "담당 대의원"
+      },
+      {
+        "id": "d_e3_plan_cancel",
+        "eventId": "e3",
+        "kind": "기획안",
+        "status": "취소",
+        "submittedAt": "2026-12-03",
+        "approvedAt": "",
+        "payload": {},
+        "writerRole": "자치기구장",
+        "approverRole": "담당 대의원",
+        "photosEvent": 0,
+        "photosItems": 0
+      },
+      {
+        "id": "d_e3_plan",
+        "eventId": "e3",
+        "kind": "기획안",
+        "status": "승인",
+        "submittedAt": "2026-12-05",
+        "approvedAt": "2026-12-05",
+        "payload": {},
+        "writerRole": "자치기구장",
+        "approverRole": "담당 대의원",
+        "photosEvent": 0,
+        "photosItems": 0
+      },
+      {
+        "id": "d_e3_budget",
+        "eventId": "e3",
+        "kind": "예산안",
+        "status": "승인",
+        "submittedAt": "2026-12-05",
+        "approvedAt": "2026-12-05",
+        "payload": {
+          "incomeItems": [],
+          "expenseItems": [
+            {
+              "vendor": "불낙명가",
+              "content": "식사",
+              "lines": [
+                {
+                  "reason": "일반",
+                  "item": "산낙지 불낙전골 대",
+                  "unit": 65000,
+                  "qty": 8
+                },
+                {
+                  "reason": "일반",
+                  "item": "산낙지 육회",
+                  "unit": 30000,
+                  "qty": 8
+                },
+                {
+                  "reason": "일반",
+                  "item": "음료",
+                  "unit": 2000,
+                  "qty": 4
+                },
+                {
+                  "reason": "일반",
+                  "item": "식사",
+                  "unit": 1000,
+                  "qty": 32
+                }
+              ]
+            }
+          ]
+        },
+        "writerRole": "자치기구장",
+        "approverRole": "담당 대의원",
+        "photosEvent": 0,
+        "photosItems": 0
+      },
+      {
+        "id": "d_e3_closing",
+        "eventId": "e3",
+        "kind": "결산안",
+        "status": "승인",
+        "submittedAt": "2026-12-17",
+        "approvedAt": "2026-12-17",
+        "payload": {
+          "incomeItems": [],
+          "expenseItems": [
+            {
+              "vendor": "불낙명가 해운동 본점",
+              "content": "식사",
+              "lines": [
+                {
+                  "reason": "일반",
+                  "item": "낙지 청국장",
+                  "unit": 13000,
+                  "qty": 4
+                },
+                {
+                  "reason": "일반",
+                  "item": "라면 사리",
+                  "unit": 2000,
+                  "qty": 6
+                },
+                {
+                  "reason": "일반",
+                  "item": "불낙전골 중",
+                  "unit": 55000,
+                  "qty": 5
+                },
+                {
+                  "reason": "일반",
+                  "item": "불낙전골 소",
+                  "unit": 40000,
+                  "qty": 2
+                },
+                {
+                  "reason": "일반",
+                  "item": "공기밥",
+                  "unit": 1000,
+                  "qty": 22
+                },
+                {
+                  "reason": "일반",
+                  "item": "친환경 쌈",
+                  "unit": 3000,
+                  "qty": 1
+                },
+                {
+                  "reason": "일반",
+                  "item": "칼국수",
+                  "unit": 2000,
+                  "qty": 1
+                },
+                {
+                  "reason": "일반",
+                  "item": "쌈밥정식",
+                  "unit": 15000,
+                  "qty": 5
+                },
+                {
+                  "reason": "일반",
+                  "item": "청국장추가",
+                  "unit": 5000,
+                  "qty": 1
+                }
+              ]
+            }
+          ]
+        },
+        "writerRole": "자치기구장",
+        "approverRole": "담당 대의원",
+        "photosEvent": 0,
+        "photosItems": 0
+      },
+      {
+        "id": "d_e3_report",
+        "eventId": "e3",
+        "kind": "결과보고서",
+        "status": "승인",
+        "submittedAt": "2026-12-17",
+        "approvedAt": "2026-12-17",
+        "photosEvent": 4,
+        "photosItems": 10,
+        "payload": {
+          "photosEvent": 4,
+          "photosItems": 10
+        },
+        "writerRole": "자치기구장",
+        "approverRole": "담당 대의원"
+      }
+    ],
+    "receipts": [
+      {
+        "id": "r_1024_01",
+        "eventId": "e1",
+        "receiptNo": "10-24-01",
+        "paidDate": "2026-10-24",
+        "merchant": "아라가야 냉면 창포점",
+        "amount": 229000,
+        "payType": "카드결제",
+        "receiptKind": "카드",
+        "content": "식사",
+        "lines": [
+          {
+            "reason": "일반",
+            "item": "소 석쇠 불고기",
+            "unit": 18000,
+            "qty": 6
+          },
+          {
+            "reason": "일반",
+            "item": "갈비탕",
+            "unit": 13000,
+            "qty": 4
+          },
+          {
+            "reason": "일반",
+            "item": "회 냉면",
+            "unit": 15000,
+            "qty": 3
+          },
+          {
+            "reason": "일반",
+            "item": "육계장",
+            "unit": 12000,
+            "qty": 2
+          }
+        ],
+        "specialNote": "",
+        "bankNote": "",
+        "receiptDate": "",
+        "signedAt": "2026-10-26",
+        "signedByRole": "담당 대의원",
+        "ledgerEntered": true,
+        "isSimple": false,
+        "hasSimpleSpecSheet": false,
+        "damageFlag": false,
+        "hasTransferProof": false,
+        "lateFlag": false,
+        "requiredFields": {
+          "품목": true,
+          "수량": true,
+          "단가": true,
+          "총액": true,
+          "상호명": true,
+          "사업자등록번호": true,
+          "대표자명": true,
+          "주소": true,
+          "날짜": true,
+          "전화번호": true
+        },
+        "photoThumb": "",
+        "photoCheck": null,
+        "autoNo": false
+      },
+      {
+        "id": "r_1030_01",
+        "eventId": "e2",
+        "receiptNo": "10-30-01",
+        "paidDate": "2026-10-30",
+        "merchant": "세움 디자인",
+        "amount": 126500,
+        "payType": "카드결제",
+        "receiptKind": "카드",
+        "content": "현수막 및 응원 용품 인쇄",
+        "lines": [
+          {
+            "reason": "일반",
+            "item": "현수막(사방편칭)",
+            "unit": 11000,
+            "qty": 4
+          },
+          {
+            "reason": "일반",
+            "item": "미러천",
+            "unit": 2750,
+            "qty": 30
+          }
+        ],
+        "specialNote": "",
+        "bankNote": "",
+        "receiptDate": "",
+        "signedAt": "2026-11-02",
+        "signedByRole": "담당 대의원",
+        "ledgerEntered": true,
+        "isSimple": false,
+        "hasSimpleSpecSheet": false,
+        "damageFlag": false,
+        "hasTransferProof": false,
+        "lateFlag": false,
+        "requiredFields": {
+          "품목": true,
+          "수량": true,
+          "단가": true,
+          "총액": true,
+          "상호명": true,
+          "사업자등록번호": true,
+          "대표자명": true,
+          "주소": true,
+          "날짜": true,
+          "전화번호": true
+        },
+        "photoThumb": "",
+        "photoCheck": null,
+        "autoNo": false
+      },
+      {
+        "id": "r_1031_01",
+        "eventId": "e2",
+        "receiptNo": "10-31-01",
+        "paidDate": "2026-10-31",
+        "merchant": "노랑 통닭",
+        "amount": 120000,
+        "payType": "카드결제",
+        "receiptKind": "카드",
+        "content": "간식",
+        "lines": [
+          {
+            "reason": "일반",
+            "item": "노랑 3종 세트(순살)",
+            "unit": 24000,
+            "qty": 5
+          }
+        ],
+        "specialNote": "체육 대회 간식",
+        "bankNote": "",
+        "receiptDate": "",
+        "signedAt": "2026-11-02",
+        "signedByRole": "담당 대의원",
+        "ledgerEntered": true,
+        "isSimple": false,
+        "hasSimpleSpecSheet": false,
+        "damageFlag": false,
+        "hasTransferProof": false,
+        "lateFlag": false,
+        "requiredFields": {
+          "품목": true,
+          "수량": true,
+          "단가": true,
+          "총액": true,
+          "상호명": true,
+          "사업자등록번호": true,
+          "대표자명": true,
+          "주소": true,
+          "날짜": true,
+          "전화번호": true
+        },
+        "photoThumb": "",
+        "photoCheck": null,
+        "autoNo": false
+      },
+      {
+        "id": "r_1031_02",
+        "eventId": "e2",
+        "receiptNo": "10-31-02",
+        "paidDate": "2026-10-31",
+        "merchant": "경남대점 새마을식당",
+        "amount": 435000,
+        "payType": "카드결제",
+        "receiptKind": "카드",
+        "content": "단체 식사",
+        "lines": [
+          {
+            "reason": "일반",
+            "item": "연탄 불고기",
+            "unit": 10900,
+            "qty": 20
+          },
+          {
+            "reason": "일반",
+            "item": "공기밥",
+            "unit": 1000,
+            "qty": 1
+          },
+          {
+            "reason": "일반",
+            "item": "훈제 막창",
+            "unit": 11000,
+            "qty": 18
+          },
+          {
+            "reason": "일반",
+            "item": "냉 김치말이국수",
+            "unit": 6000,
+            "qty": 1
+          },
+          {
+            "reason": "일반",
+            "item": "음료수",
+            "unit": 2000,
+            "qty": 6
+          }
+        ],
+        "specialNote": "체육 대회 후 식사",
+        "bankNote": "",
+        "receiptDate": "",
+        "signedAt": "2026-11-02",
+        "signedByRole": "담당 대의원",
+        "ledgerEntered": true,
+        "isSimple": false,
+        "hasSimpleSpecSheet": false,
+        "damageFlag": false,
+        "hasTransferProof": false,
+        "lateFlag": false,
+        "requiredFields": {
+          "품목": true,
+          "수량": true,
+          "단가": true,
+          "총액": true,
+          "상호명": true,
+          "사업자등록번호": true,
+          "대표자명": true,
+          "주소": true,
+          "날짜": true,
+          "전화번호": true
+        },
+        "photoThumb": "",
+        "photoCheck": null,
+        "autoNo": false
+      },
+      {
+        "id": "r_1214_01",
+        "eventId": "e3",
+        "receiptNo": "12-14-01",
+        "paidDate": "2026-12-14",
+        "merchant": "불낙 명가 해운동 본점",
+        "amount": 526000,
+        "payType": "카드결제",
+        "receiptKind": "카드",
+        "content": "식사",
+        "lines": [
+          {
+            "reason": "일반",
+            "item": "낙지 청국장",
+            "unit": 13000,
+            "qty": 4
+          },
+          {
+            "reason": "일반",
+            "item": "라면 사리",
+            "unit": 2000,
+            "qty": 6
+          },
+          {
+            "reason": "일반",
+            "item": "불낙전골 중",
+            "unit": 55000,
+            "qty": 5
+          },
+          {
+            "reason": "일반",
+            "item": "불낙전골 소",
+            "unit": 40000,
+            "qty": 2
+          },
+          {
+            "reason": "일반",
+            "item": "공기밥",
+            "unit": 1000,
+            "qty": 22
+          },
+          {
+            "reason": "일반",
+            "item": "친환경 쌈",
+            "unit": 3000,
+            "qty": 1
+          },
+          {
+            "reason": "일반",
+            "item": "칼국수",
+            "unit": 2000,
+            "qty": 1
+          },
+          {
+            "reason": "일반",
+            "item": "쌈밥정식",
+            "unit": 15000,
+            "qty": 5
+          },
+          {
+            "reason": "일반",
+            "item": "청국장추가",
+            "unit": 5000,
+            "qty": 1
+          }
+        ],
+        "specialNote": "",
+        "bankNote": "",
+        "receiptDate": "",
+        "signedAt": "2026-12-16",
+        "signedByRole": "담당 대의원",
+        "ledgerEntered": true,
+        "isSimple": false,
+        "hasSimpleSpecSheet": false,
+        "damageFlag": false,
+        "hasTransferProof": false,
+        "lateFlag": false,
+        "requiredFields": {
+          "품목": true,
+          "수량": true,
+          "단가": true,
+          "총액": true,
+          "상호명": true,
+          "사업자등록번호": true,
+          "대표자명": true,
+          "주소": true,
+          "날짜": true,
+          "전화번호": true
+        },
+        "photoThumb": "",
+        "photoCheck": null,
+        "autoNo": false
+      }
+    ],
+    "ledger": [
+      {
+        "id": "li_01",
+        "seq": 1,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-08",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 01",
+        "amount": 75000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "24학번 ○○○ 학생 회비 납부",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_02",
+        "seq": 2,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-08",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 02",
+        "amount": 75000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_03",
+        "seq": 3,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-08",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 03",
+        "amount": 75000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_04",
+        "seq": 4,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-08",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 04",
+        "amount": 75000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "25학번 ○○○ 학생 회비 납부",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_05",
+        "seq": 5,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-08",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 05",
+        "amount": 75000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_06",
+        "seq": 6,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-08",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 06",
+        "amount": 75000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_07",
+        "seq": 7,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-09",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 07",
+        "amount": 75000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "24학번 ○○○ 학생 회비 납부",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_08",
+        "seq": 8,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-09",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 08",
+        "amount": 75000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_09",
+        "seq": 9,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-09",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 09",
+        "amount": 75000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_10",
+        "seq": 10,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-09",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 10",
+        "amount": 75000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "25학번 ○○○ 학생 회비 납부",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_11",
+        "seq": 11,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-09",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 11",
+        "amount": 75000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_12",
+        "seq": 12,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-10",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 12",
+        "amount": 75000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_13",
+        "seq": 13,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-10",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 13",
+        "amount": 75000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "24학번 ○○○ 학생 회비 납부",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_14",
+        "seq": 14,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-10",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 14",
+        "amount": 75000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_15",
+        "seq": 15,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-10",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 15",
+        "amount": 75000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_16",
+        "seq": 16,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-10",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 16",
+        "amount": 75000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "25학번 ○○○ 학생 회비 납부",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_17",
+        "seq": 17,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-11",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 17",
+        "amount": 75000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_18",
+        "seq": 18,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-11",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 18",
+        "amount": 150000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_19",
+        "seq": 19,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-11",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 19",
+        "amount": 150000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "24학번 ○○○ 학생 회비 납부",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_20",
+        "seq": 20,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-11",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 20",
+        "amount": 150000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_21",
+        "seq": 21,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-11",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 21",
+        "amount": 150000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_22",
+        "seq": 22,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-12",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 22",
+        "amount": 150000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "25학번 ○○○ 학생 회비 납부",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_23",
+        "seq": 23,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-12",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 23",
+        "amount": 150000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_24",
+        "seq": 24,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-12",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 24",
+        "amount": 150000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_25",
+        "seq": 25,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-12",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 25",
+        "amount": 150000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "24학번 ○○○ 학생 회비 납부",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_26",
+        "seq": 26,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-12",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 26",
+        "amount": 150000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_27",
+        "seq": 27,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-15",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 27",
+        "amount": 150000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_28",
+        "seq": 28,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-15",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 28",
+        "amount": 150000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "25학번 ○○○ 학생 회비 납부",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_29",
+        "seq": 29,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-15",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 29",
+        "amount": 150000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_30",
+        "seq": 30,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-15",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 30",
+        "amount": 150000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_31",
+        "seq": 31,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-06-15",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 31",
+        "amount": 150000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "26학번 ○○·○○ 부부 관계로 한꺼번에 학생 회비 입금",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "L_r_1024_01",
+        "receiptId": "r_1024_01",
+        "seq": 32,
+        "type": "지출",
+        "category": "지출",
+        "date": "2026-10-24",
+        "eventId": "e1",
+        "bankNote": "아라가야 냉면 창포점 (10-24-01)",
+        "amount": 229000,
+        "receiptNo": "10-24-01",
+        "payType": "카드결제",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": [
+          {
+            "reason": "일반",
+            "item": "소 석쇠 불고기",
+            "unit": 18000,
+            "qty": 6
+          },
+          {
+            "reason": "일반",
+            "item": "갈비탕",
+            "unit": 13000,
+            "qty": 4
+          },
+          {
+            "reason": "일반",
+            "item": "회 냉면",
+            "unit": 15000,
+            "qty": 3
+          },
+          {
+            "reason": "일반",
+            "item": "육계장",
+            "unit": 12000,
+            "qty": 2
+          }
+        ]
+      },
+      {
+        "id": "L_r_1030_01",
+        "receiptId": "r_1030_01",
+        "seq": 33,
+        "type": "지출",
+        "category": "지출",
+        "date": "2026-10-30",
+        "eventId": "e2",
+        "bankNote": "세움 디자인 (10-30-01)",
+        "amount": 126500,
+        "receiptNo": "10-30-01",
+        "payType": "카드결제",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": [
+          {
+            "reason": "일반",
+            "item": "현수막(사방편칭)",
+            "unit": 11000,
+            "qty": 4
+          },
+          {
+            "reason": "일반",
+            "item": "미러천",
+            "unit": 2750,
+            "qty": 30
+          }
+        ]
+      },
+      {
+        "id": "L_r_1031_01",
+        "receiptId": "r_1031_01",
+        "seq": 34,
+        "type": "지출",
+        "category": "지출",
+        "date": "2026-10-31",
+        "eventId": "e2",
+        "bankNote": "노랑 통닭 (10-31-01)",
+        "amount": 120000,
+        "receiptNo": "10-31-01",
+        "payType": "카드결제",
+        "specialNote": "체육 대회 간식",
+        "lateFlag": false,
+        "lines": [
+          {
+            "reason": "일반",
+            "item": "노랑 3종 세트(순살)",
+            "unit": 24000,
+            "qty": 5
+          }
+        ]
+      },
+      {
+        "id": "L_r_1031_02",
+        "receiptId": "r_1031_02",
+        "seq": 35,
+        "type": "지출",
+        "category": "지출",
+        "date": "2026-10-31",
+        "eventId": "e2",
+        "bankNote": "경남대점 새마을식당 (10-31-02)",
+        "amount": 435000,
+        "receiptNo": "10-31-02",
+        "payType": "카드결제",
+        "specialNote": "체육 대회 후 식사",
+        "lateFlag": false,
+        "lines": [
+          {
+            "reason": "일반",
+            "item": "연탄 불고기",
+            "unit": 10900,
+            "qty": 20
+          },
+          {
+            "reason": "일반",
+            "item": "공기밥",
+            "unit": 1000,
+            "qty": 1
+          },
+          {
+            "reason": "일반",
+            "item": "훈제 막창",
+            "unit": 11000,
+            "qty": 18
+          },
+          {
+            "reason": "일반",
+            "item": "냉 김치말이국수",
+            "unit": 6000,
+            "qty": 1
+          },
+          {
+            "reason": "일반",
+            "item": "음료수",
+            "unit": 2000,
+            "qty": 6
+          }
+        ]
+      },
+      {
+        "id": "li_36",
+        "seq": 36,
+        "type": "수입",
+        "category": "이자",
+        "date": "2026-11-23",
+        "eventId": null,
+        "bankNote": "결산이자",
+        "amount": 127,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "예금 이자",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_37",
+        "seq": 37,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-12-02",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 32",
+        "amount": 75000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "학생 회비 납부_25학번",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "li_38",
+        "seq": 38,
+        "type": "수입",
+        "category": "학생회비",
+        "date": "2026-12-07",
+        "eventId": null,
+        "bankNote": "학생회비 납부자 33",
+        "amount": 75000,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "학생 회비 납부_26학번",
+        "lateFlag": false,
+        "lines": []
+      },
+      {
+        "id": "L_r_1214_01",
+        "receiptId": "r_1214_01",
+        "seq": 39,
+        "type": "지출",
+        "category": "지출",
+        "date": "2026-12-14",
+        "eventId": "e3",
+        "bankNote": "불낙 명가 해운동 본점 (12-14-01)",
+        "amount": 526000,
+        "receiptNo": "12-14-01",
+        "payType": "카드결제",
+        "specialNote": "",
+        "lateFlag": false,
+        "lines": [
+          {
+            "reason": "일반",
+            "item": "낙지 청국장",
+            "unit": 13000,
+            "qty": 4
+          },
+          {
+            "reason": "일반",
+            "item": "라면 사리",
+            "unit": 2000,
+            "qty": 6
+          },
+          {
+            "reason": "일반",
+            "item": "불낙전골 중",
+            "unit": 55000,
+            "qty": 5
+          },
+          {
+            "reason": "일반",
+            "item": "불낙전골 소",
+            "unit": 40000,
+            "qty": 2
+          },
+          {
+            "reason": "일반",
+            "item": "공기밥",
+            "unit": 1000,
+            "qty": 22
+          },
+          {
+            "reason": "일반",
+            "item": "친환경 쌈",
+            "unit": 3000,
+            "qty": 1
+          },
+          {
+            "reason": "일반",
+            "item": "칼국수",
+            "unit": 2000,
+            "qty": 1
+          },
+          {
+            "reason": "일반",
+            "item": "쌈밥정식",
+            "unit": 15000,
+            "qty": 5
+          },
+          {
+            "reason": "일반",
+            "item": "청국장추가",
+            "unit": 5000,
+            "qty": 1
+          }
+        ]
+      },
+      {
+        "id": "li_40",
+        "seq": 40,
+        "type": "수입",
+        "category": "이자",
+        "date": "2026-12-22",
+        "eventId": null,
+        "bankNote": "예금이자",
+        "amount": 19,
+        "receiptNo": "",
+        "payType": "",
+        "specialNote": "학생 회장 임기 만료로 인한 통장 해지 시 수입 이자",
+        "lateFlag": false,
+        "lines": []
+      }
+    ],
+    "tasks": [],
+    "taskDone": {
+      "e1:update": "2026-10-28",
+      "e2:update": "2026-11-01",
+      "e3:update": "2026-12-17",
+      "r_1031_01:special": "2026-11-01",
+      "r_1031_02:special": "2026-11-01"
+    },
+    "audits": [],
+    "notices": []
+  }
+}
