@@ -1,9 +1,10 @@
-# 학생회 자동화 v1.2.0 — 정적 PWA (학생회 사업·예산·감사 관리 + Firebase 팀 공유)
+# 학생회 자동화 v1.2.1 — 정적 PWA (학생회 사업·예산·감사 관리 + Firebase 팀 공유)
 
 > 정본 근거: `work/student_council_ocr/student_council_automation_blueprint.md`, `work/student_council_ocr/student_council_rules_and_forms.md`
 > 미라클(`@choiuyeong340`)과 의논한 실무 포인트(실수 3가지·아이디어 5가지·2026 사업 3건 역검증)를 규정·K-YOULIFE 필드와 합쳐 넣었다.
 
 **유지비 0원 · 서버 없음 · 로컬 저장(localStorage) 기본 · 규칙팩 JSON 분리 · 오프라인 동작**
+**v1.2.1 추가: 원클릭 자동 연결 초대 링크 — `?join=<orgId>&code=<inviteCode>#cfg=<base64url(JSON)>` (현재 기기의 firebaseConfig 7개 키를 URL 해시로만 전달 · 서버/Referrer 로그에 남지 않음 · 저장소 키 하드코딩 0 · 링크 한 번 누르면 설정·팀 ID·초대 코드가 자동 입력되고 Firebase 자동 연결 → 로그인 폼 바로 열림 · 잘못된 링크도 크래시 0 친절 안내 · 이미 로그인된 경우 계정 안내)**
 **v1.2.0 추가: A4 영수증 부착 양식 6줄 + 보조 증빙 2장 나란히(캡션) · 학번별 회비 규칙(`duesByCohort`)·`fiscalYear` 롤오버·`studyYears`·연간 배분 계산기 · 특별예산 편성(`specialBudgets`) · 주요 행사 6종 프리셋(`presetEvents`)+예산 배분표 · 전자장부/예산 배분표 Excel(CSV UTF-8 BOM) 원본/마스킹 · 통장 CSV 자동 대조 · K-YOULIFE 입력 마감 신호등 · 목적 및 취지 AI 추천글(BYO Gemini·템플릿·프롬프트 복사) · 5개 역할 RBAC 프리셋**
 **v1.1.0: 내 Firebase(Spark 무료, Firestore + Auth)만 붙여넣으면 켜지는 100% 범용 BYO 역할별 실시간 팀 공유**
 
@@ -17,8 +18,9 @@ work/my-council-app/
   styles.css                 초슬림 반응형 스타일 (라이트/다크, A4 인쇄 @media print, 팀 공유 카드, 예산 배분표·K-YOULIFE·AI 박스)
   app.js                     전체 로직 (기한 계산·채번·감사 점검·복사 블록·마스킹·백업·사진 분석
                              + v1.1.0 RBAC·Firebase 동적 로드·실시간 동기화·코멘트·역할 미리보기
+                             + v1.2.1 원클릭 초대 링크(`#cfg=` base64url 자동 적용·자동 연결·손상 링크 처리)
                              + v1.2.0 A4 6줄·회비/학년도 롤오버·연간 배분·특별예산·주요 행사 6종·CSV·통장 대조·K-YOULIFE·AI 추천글·5개 역할)
-  sw.js                      서비스워커 (앱 셸 오프라인 캐시: my-council-app-v1.2.0)
+  sw.js                      서비스워커 (앱 셸 오프라인 캐시: my-council-app-v1.2.1)
   manifest.webmanifest       PWA 설치 정보 (standalone, 아이콘 192/512/SVG)
   icons/icon-192.png, icon-512.png, icon.svg
   presets/
@@ -30,12 +32,26 @@ work/my-council-app/
     SETUP_GUIDE_KO.md                           초보자용 3단계 가이드(정확한 버튼명)
   tools/build_sample.py      예시 데이터·규칙팩 JSON 생성 + 합계 검산 스크립트
   make_icons.py              아이콘 생성 스크립트
-  verify_v100.py             v1.0.0 회귀 전수 검증 (115개 항목, v1.2.0 에서도 115/115 PASS)
-  verify_v110_collab.py      v1.1.0 팀 공유·RBAC 검증 (101개 항목, v1.2.0 에서도 101/101 PASS)
+  verify_v100.py             v1.0.0 회귀 전수 검증 (115개 항목, v1.2.1 에서도 115/115 PASS)
+  verify_v110_collab.py      v1.1.0 팀 공유·RBAC 검증 (101개 항목, v1.2.1 에서도 101/101 PASS)
   verify_v120.py             v1.2.0 검증 (188개 항목: A4 6줄·보조증빙 2장·회비/학년도 롤오버·연간 배분·특별예산·
                              주요 행사 6종·CSV BOM/마스킹·통장 CSV 대조·K-YOULIFE 신호등·목적 및 취지 AI 추천글·5개 역할 RBAC)
+  verify_v121_invite.py      v1.2.1 원클릭 초대 링크 검증 (URL 생성·base64url 왕복·자동 적용/자동 연결·
+                             손상 링크 크래시 0·이미 로그인 안전 처리·390/1280 넘침 0·콘솔/페이지 오류 0)
   .nojekyll                  GitHub Pages 그대로 서빙용
 ```
+
+## 1.1 v1.2.1 새 기능 — 원클릭 자동 연결 초대 링크 + 기본 다크모드
+
+- **초대 링크 형식**: `https://sajo2210-star.github.io/my-council-app/?join=<orgId>&code=<inviteCode>#cfg=<base64url(JSON)>`
+  - `#cfg=`(URL 해시)에 현재 기기의 `firebaseConfig` 7개 키(apiKey·authDomain·projectId·storageBucket·messagingSenderId·appId·measurementId)를 UTF-8 base64url JSON으로 담는다.
+  - 해시는 브라우저가 서버로 보내지 않고 Referrer에도 남지 않는다. 저장소 소스 코드에는 어떤 키·프로젝트 ID도 하드코딩하지 않는다(100% 범용 BYO).
+  - `③ 팀원 초대`에 “팀원은 **링크만 누르면 자동 연결** → 이메일·비밀번호 입력 후 가입 → 회장 승인 후 사용합니다.” 안내.
+  - `firebaseConfig`가 없거나 인코딩 결과가 1,500자를 넘으면 기존 `?join=<orgId>` 형태로 안전하게 fallback.
+- **초대 링크로 들어오면**: `#cfg=` 디코드·검증(apiKey·projectId 필수) → `localStorage`의 `settings.collab.config`에 자동 저장 → 팀 ID·초대 코드 자동 채움 → Firebase 자동 연결 → `④ 설정 → 팀 공유` 카드 자동 펼침 + 상단 초록 배너 “🎉 팀 초대 링크가 자동 적용됐어요! …” + `② 로그인 · 팀 합류`(이메일·비밀번호·[처음이면 계정 만들기]) 바로 열림. 새 기기는 첫 온보딩을 건너뛰고 바로 로그인 화면으로 간다. 주소창의 `#cfg=`는 적용 후 `history.replaceState`로 정리.
+- **손상된 링크**: `#cfg=INVALID` 같은 값이 와도 크래시 없이 “초대 링크의 Firebase 설정(#cfg)이 손상되어…” 친절 안내만 표시(자동 연결하지 않음).
+- **이미 로그인된 상태**: 현재 계정을 덮어쓰지 않고 안내 배너만 표시(같은 팀이면 “이미 로그인”, 다른 팀이면 [로그아웃] 후 다시 열기 안내).
+- **기본 테마 = 다크모드**: 첫 접속·미설정 기기는 `data-theme="dark"`로 시작한다(사용자가 직접 라이트를 골라 저장한 경우에만 `light` 유지). 헤더 테마 버튼은 현재 모드에 따라 **`☀️ 라이트` / `🌙 다크`** 라벨과 `aria-label`을 표시하고, 한 번 탭하면 즉시 전환·저장된다.
 
 ## 2. v1.2.0 새 기능 (2026 실제 `인수장부` 점검 결과 기반)
 
@@ -126,7 +142,7 @@ work/my-council-app/
 
 ### 3.4 동기화·충돌 안전장치
 - Firestore 구조(문서 단위 분리): `events/{id}`, `docs/{id}`, `receipts/{id}`, `ledger/{id}`, `audits/{id}`, `org/{id}`, `todos/{id}`, `comments/{id}`, `rulepack/current`, `meta/settings`, `members/{uid}`, `auditLogs/{id}`.
-- **로컬 → 클라우드 첫 업로드(마이그레이션)** 버튼(회장 전용). **실시간 연결 상태 칩**(`data-sync-state`) · **초대/공유 링크** `?join=<orgId>` + 6자리 초대 코드 · 0.5초 디바운스 문서 단위 동기화.
+- **로컬 → 클라우드 첫 업로드(마이그레이션)** 버튼(회장 전용). **실시간 연결 상태 칩**(`data-sync-state`) · **원클릭 초대 링크** `?join=<orgId>&code=<inviteCode>#cfg=<base64url>` (v1.2.1 · 구형 `?join=<orgId>` 도 계속 지원) + 6자리 초대 코드 · 0.5초 디바운스 문서 단위 동기화.
 
 ## 4. v1.0.0 기능 (그대로 유지)
 
@@ -138,7 +154,7 @@ work/my-council-app/
 | 4 | **K-YOULIFE 1클릭 복사** — 전자장부 행·발신문서 4종·사업계획서·승인 요청·공지(3줄+전체) + 작성 가능 시간 칩 | 워크스페이스 각 단계 |
 | 5 | **전자장부 요약** — 수입·지출·잔액 실시간 합계 + 통장 잔액 일치 체크, 기한 미준수 누적 경고 | ③ 감사 · ④ 설정 |
 | 6 | **백업/복원(JSON)** — 내부 원본 vs 공유용 마스킹본, 규칙팩 JSON, 🔒 마스킹 뷰 | ④ 설정 |
-| 7 | **PWA** — manifest, 서비스워커 오프라인 캐시(`my-council-app-v1.2.0`), 아이콘, 하단 버전 `v1.2.0` | 전역 |
+| 7 | **PWA** — manifest, 서비스워커 오프라인 캐시(`my-council-app-v1.2.1`), 아이콘, 하단 버전 `v1.2.1` | 전역 |
 | 8 | **확인·승인 코멘트** — 워크스페이스 하단, 읽기 전용도 의견 작성 가능 (+ v1.2.0 감사 의견 카드) | 워크스페이스 · ③ 감사 |
 
 ## 5. 2026 실제 사업 3건 역검증 결과 (자동 검증이 매번 확인)
@@ -171,7 +187,8 @@ cd work && ./pw my-council-app/verify_v110_collab.py
 # v1.2.0 검증 (188개 항목: A4 6줄+보조증빙 2장+PDF 1쪽 · 학번별 회비/학년도 롤오버/연간 배분 ·
 # 특별예산 · 주요 행사 6종+배분표 · CSV BOM/마스킹/예산 배분표 · 통장 CSV 대조 · K-YOULIFE 신호등 ·
 # 목적 및 취지 AI 추천글(템플릿 6종·프롬프트·Gemini 키 미입력 안내) · 5개 역할 RBAC · 390/768/1280 넘침 0 · 오류 0)
-cd work && ./pw my-council-app/verify_v120.py
+# v1.2.1 검증 (원클릭 초대 링크: URL 생성·base64url 왕복·자동 적용/자동 연결·손상 링크·이미 로그인· 넘침 0·오류 0)
+cd work && ./pw my-council-app/verify_v121_invite.py
 ```
 
 검증 산출물 (workspace `tool-results/`):
@@ -181,11 +198,14 @@ cd work && ./pw my-council-app/verify_v120.py
 - `pwa_council_v120_dues_csv_390_dark.png` — 390px 다크, 전자장부 요약·CSV 버튼·통장 대조·K-YOULIFE 신호등
 - `pwa_council_v120_receipt_a4.pdf` — A4 1쪽 인쇄 PDF
 - `pwa_council_v120_results.json` (188개 항목 PASS/FAIL)
+- `pwa_council_v121_invite_390_dark.png` — 초대 링크로 들어온 새 기기(390px 다크): 초록 배너 + 팀 공유 카드 펼침 + ② 로그인 폼
+- `pwa_council_v121_invite_results.json` (v1.2.1 항목 PASS/FAIL)
 
 ## 7. 데이터·개인정보
 
 - 로컬 모드: 모든 자료는 브라우저 `localStorage`(`council_app_v1_state`)에만 저장 — 서버·외부 API 없음.
 - 팀 공유 모드: `firebaseConfig`(공개용 웹 설정)는 이 기기 `localStorage` 에만 저장하고 저장소에는 넣지 않는다.
+- 초대 링크(v1.2.1): `firebaseConfig`는 URL 조각 `#cfg=`(base64url JSON)로만 전달되어 서버·Referrer 로그에 남지 않는다. 받은 기기는 링크를 적용한 뒤 바로 `history.replaceState`로 주소창에서 제거한다. 링크 공유 범위는 회장이 링크를 보내는 팀원 초대 범위와 같다.
 - **Gemini API 키(BYO)**: 이 기기 `localStorage`(`council_app_v1_gemini_key`)에만 저장 · 상태/백업 JSON/팀 동기화에 포함되지 않음 · 하드코딩 없음 · Gemini 호출 때만 Google API로 전달.
 - 2026 예시 데이터는 비식별 요약(실명·연락처·계좌 없음, 금액·날짜·번호만 실제 값).
 - 내보내기: `council_internal_YYYY-MM-DD.json` / `council_masked_YYYY-MM-DD.json` / `council_ledger_YYYY-MM-DD.csv` / `council_ledger_masked_YYYY-MM-DD.csv` / `council_budget_YYYY-MM-DD.csv` / `council_yearend_2026-2027_YYYY-MM-DD.json`.
@@ -198,7 +218,7 @@ cd work && ./pw my-council-app/verify_v120.py
 - 커밋 후 반드시 **`git push origin main` 과 `git push origin main:gh-pages` 를 둘 다** 실행해야 라이브에 반영된다.
 - 라이브: <https://sajo2210-star.github.io/my-council-app/>
 - 아이폰·태블릿: Safari에서 주소 열기 → 공유 → **홈 화면에 추가** (standalone 설치, 오프라인 동작).
-- 실서버 스모크: `work/pw work/verify_council_live_smoke.py` (v1.2.0 기준).
+- 실서버 스모크: `work/pw work/verify_council_live_smoke.py` (v1.2.1 기준 · `tool-results/pwa_council_v121_live_*.png/json`).
 
 ## 9. 실제 Firebase 프로젝트로 팀 공유를 켜는 순서 (우영님용 요약)
 

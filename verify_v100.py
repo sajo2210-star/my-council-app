@@ -116,7 +116,7 @@ def main():
         print("\n[A] 부팅·온보딩·PWA")
         try:
             check("A1 타이틀 '학생회 자동화'", "학생회 자동화" in page.title(), page.title())
-            check("A2 하단 버전 v1.2.0 표시", page.locator("#version").inner_text().strip() == "v1.2.0", page.locator("#version").inner_text())
+            check("A2 하단 버전 v1.2.1 표시", page.locator("#version").inner_text().strip() == "v1.2.1", page.locator("#version").inner_text())
             check("A3 첫 시작 = 온보딩(깨끗한 빈 상태, 개인정보 0)", page.locator("#onboarding").is_visible() and page.evaluate("Council.state.events.length") == 0)
             check("A4 온보딩 선택지 3개(기본 프리셋·빈 규칙팩·2026 예시)", page.locator("#btnOnboardDefault").count() == 1 and page.locator("#btnOnboardBlank").count() == 1 and page.locator("#btnOnboardSample").count() == 1)
             man = page.evaluate("fetch('./manifest.webmanifest').then(r=>r.json())")
@@ -598,6 +598,9 @@ def main():
 
             page.set_viewport_size({"width": 390, "height": 844}); page.wait_for_timeout(200)
             page.evaluate("App.go('events')"); page.wait_for_timeout(200)
+            # v1.2.1: 기본 테마 = 다크 → 라이트 스크린샷을 먼저 찍고 다크로 전환해 검증한다
+            if page.evaluate("document.documentElement.getAttribute('data-theme')") != "light":
+                page.evaluate("App.toggleTheme()"); page.wait_for_timeout(200)
             check("K1 390px 라이트: 가로 넘침 없음", overflow(page) <= 1, overflow(page))
             page.screenshot(path=str(OUT / "pwa_council_v100_390_light.png"), full_page=False)
             page.evaluate("App.toggleTheme()"); page.wait_for_timeout(250)

@@ -40,6 +40,7 @@ button{cursor:pointer}
 .chip.strong{background:var(--accent-weak);color:var(--accent-text);border-color:transparent;font-weight:700}
 .chip.mask{background:var(--amber-bg);color:var(--amber);border-color:transparent;font-weight:700}
 .icon-btn{background:var(--card);border:1px solid var(--line);border-radius:999px;width:32px;height:28px;line-height:1;font-size:14px}
+.icon-btn.theme-btn{width:auto;min-width:0;padding:0 9px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:2px;white-space:nowrap;flex-shrink:0}
 
 /* ===== 본문 ===== */
 .view{max-width:860px;margin:0 auto;padding:calc(var(--top-h) + 10px + env(safe-area-inset-top)) 12px calc(var(--tabs-h) + 26px + env(safe-area-inset-bottom))}
@@ -220,6 +221,11 @@ ol.collab-steps{margin:0;padding-left:0;list-style:none;display:flex;flex-direct
 .collab-step code,.collab-guide code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--gray-bg);border-radius:4px;padding:0 4px;font-size:11px;word-break:break-all}
 .collab-note{background:var(--blue-bg);color:var(--accent-text);border-radius:10px;padding:8px 10px;font-size:12px;margin-bottom:8px;word-break:break-word}
 .collab-error{background:var(--red-bg);color:var(--red);border-radius:10px;padding:8px 10px;font-size:12px;margin-top:6px;word-break:break-word}
+/* ===== v1.2.1 원클릭 초대 링크 안내 배너 ===== */
+.invite-banner{border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:13px;font-weight:700;line-height:1.5;word-break:break-word;box-shadow:var(--shadow)}
+.invite-banner.ok{background:var(--green-bg);color:var(--green);border:1px solid color-mix(in srgb,var(--green) 35%,transparent)}
+.invite-banner.warn{background:var(--amber-bg);color:var(--amber);border:1px solid color-mix(in srgb,var(--amber) 35%,transparent)}
+.invite-banner.err{background:var(--red-bg);color:var(--red);border:1px solid color-mix(in srgb,var(--red) 35%,transparent)}
 .member-row{border:1px dashed var(--line);border-radius:10px;padding:8px;margin-bottom:6px}
 .member-row select,.member-row input{font-size:12px}
 .read-only-banner{background:var(--amber-bg);color:var(--amber);font-weight:700;font-size:12px}

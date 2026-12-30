@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-theme="light">
+<html lang="ko" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -25,7 +25,7 @@
     <span id="topSaved" class="muted small">아직 저장 전</span>
     <span class="spacer"></span>
     <span id="topSync" class="chip sync sync-local" data-sync-state="local" onclick="App.openCollab()" title="팀 공유 상태 — 눌러서 설정 열기">💾 로컬 전용</span>
-    <button class="icon-btn" id="btnTheme" onclick="App.toggleTheme()" title="다크/라이트">🌙</button>
+    <button class="icon-btn theme-btn" id="btnTheme" onclick="App.toggleTheme()" title="라이트 모드로 전환 (현재: 다크)" aria-label="라이트 모드로 전환 (현재: 다크)" aria-pressed="true">☀️ 라이트</button>
   </div>
 </header>
 
@@ -36,7 +36,7 @@
   <button data-tab="tasks" onclick="App.go('tasks')">② 할 일</button>
   <button data-tab="audit" onclick="App.go('audit')">③ 감사</button>
   <button data-tab="settings" onclick="App.go('settings')">④ 설정</button>
-  <span class="ver" id="version">v1.2.0</span>
+  <span class="ver" id="version">v1.2.1</span>
 </nav>
 
 <div id="modal" class="overlay hidden"></div>

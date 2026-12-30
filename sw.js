@@ -1,5 +1,5 @@
 /* 학생회 자동화 — 오프라인 앱 셸 서비스 워커 (같은 출처만 캐시, 네트워크 우선 → 실패 시 캐시) */
-const CACHE_NAME = "my-council-app-v1.2.0";
+const CACHE_NAME = "my-council-app-v1.2.1";
 const APP_SHELL = [
   "./",
   "./index.html",

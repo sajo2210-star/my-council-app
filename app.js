@@ -1,5 +1,8 @@
 /* =====================================================================
-   학생회 자동화 v1.2.0 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   학생회 자동화 v1.2.1 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   v1.2.1: 원클릭 자동 연결 초대 링크 — ?join=<orgId>&code=<inviteCode>#cfg=<base64url(JSON)>
+           (현재 기기의 firebaseConfig 를 URL 해시 #cfg= 로만 전달 · 서버/Referrer 로그에 남지 않음
+            · 저장소 소스에는 어떤 키·프로젝트 ID 도 하드코딩하지 않음 · 100% 범용 BYO)
    v1.2.0: A4 영수증 부착 양식 6줄 + 보조 증빙 2장 나란히(캡션) · 학번별 회비 규칙
            (duesByCohort) · 전자장부 Excel(CSV) 원본/마스킹 · 통장 CSV 자동 대조
    v1.1.0: Firebase(Spark 무료 · Firestore + Auth) 기반 범용 BYO 역할별 실시간 팀 공유
@@ -10,7 +13,7 @@
 (function () {
 'use strict';
 
-const APP_VERSION = 'v1.2.0';
+const APP_VERSION = 'v1.2.1';
 const STORAGE_KEY = 'council_app_v1_state';
 const APP_BASE_URL = 'https://sajo2210-star.github.io/my-council-app/';
 const FIREBASE_SDK_VERSION = '11.6.0';
@@ -377,7 +380,7 @@ function freshState(rulepack){
   return {
     version: 1, onboarded: false, seq: 1,
     rulepack: deepClone(rulepack || DEFAULT_RULEPACK),
-    settings: { deviceName: guessDevice(), dark: false, maskView: false, bankBalance: null, lastSavedAt: '', budgetPlan: { carryover: 0, headcounts: {}, allocations: {} }, collab: freshCollab() },
+    settings: { deviceName: guessDevice(), dark: true, maskView: false, bankBalance: null, lastSavedAt: '', budgetPlan: { carryover: 0, headcounts: {}, allocations: {} }, collab: freshCollab() },
     org: [], events: [], docs: [], receipts: [], ledger: [], tasks: [], taskDone: {}, audits: [], notices: [], comments: []
   };
 }
@@ -386,6 +389,7 @@ function normalizeState(s){
   const out = Object.assign(base, s || {});
   out.rulepack = deepMerge(deepClone(DEFAULT_RULEPACK), (s && s.rulepack) || {});
   out.settings = Object.assign(base.settings, (s && s.settings) || {});
+  if (typeof out.settings.dark !== 'boolean') out.settings.dark = true; // v1.2.1: 기본 테마 = 다크 (직접 라이트를 고른 경우만 light 유지)
   out.settings.collab = Object.assign(freshCollab(), (s && s.settings && s.settings.collab) || {});
   const bp = (out.settings.budgetPlan && typeof out.settings.budgetPlan === 'object') ? out.settings.budgetPlan : {};
   out.settings.budgetPlan = { carryover: (bp.carryover === undefined || bp.carryover === null ? 0 : bp.carryover), headcounts: (bp.headcounts && typeof bp.headcounts === 'object' ? bp.headcounts : {}), allocations: (bp.allocations && typeof bp.allocations === 'object' ? bp.allocations : {}) };
@@ -421,7 +425,14 @@ function updateHeader(){
   if (el('topMask')) el('topMask').classList.toggle('hidden', !effectiveMask());
   const sc = el('topSync');
   if (sc) { const chip = syncChip(); sc.textContent = chip.text; sc.className = 'chip sync sync-' + chip.state; sc.setAttribute('data-sync-state', chip.state); sc.title = '팀 공유 상태 — 눌러서 설정 열기 (' + (collabState().statusMsg || chip.text) + ')'; }
-  if (el('btnTheme')) el('btnTheme').textContent = st.settings.dark ? '☀️' : '🌙';
+  if (el('btnTheme')) {
+    const dk = !!st.settings.dark;
+    const tb = el('btnTheme');
+    tb.textContent = dk ? '☀️ 라이트' : '🌙 다크';
+    const lbl = dk ? '라이트 모드로 전환 (현재: 다크)' : '다크 모드로 전환 (현재: 라이트)';
+    tb.setAttribute('aria-label', lbl); tb.title = lbl;
+    tb.setAttribute('aria-pressed', dk ? 'true' : 'false');
+  }
   document.documentElement.setAttribute('data-theme', st.settings.dark ? 'dark' : 'light');
 }
 
@@ -2128,6 +2139,7 @@ function viewSettings(){
   const orgMasked = effectiveMask() ? maskState(st).org : st.org;
   const editRo = canEdit() ? '' : ' disabled';
   let html = '';
+  html += inviteNoticeHTML();
   html += collabFoldHTML();
   html += '<details class="fold" id="foldRule"><summary>🧩 규칙팩 (범용 · JSON)</summary><div class="body">' +
     (canAdmin() ? '' : '<div class="tiny muted" id="ruleReadOnlyNote" style="margin-bottom:6px">🔒 규칙팩 수정·가져오기·기본값 복원은 관리자(회장)만 할 수 있습니다. (현재: ' + esc(roleMeta().label) + ')</div>') +
@@ -2224,6 +2236,7 @@ function viewSettings(){
 /* ---------- 온보딩·모달·인쇄 ---------- */
 function onboardingHTML(){
   return '<div class="sheet" id="onboarding">' +
+    inviteNoticeHTML() +
     '<h3>🏛️ 학생회 자동화 ' + badge('blue', APP_VERSION) + '</h3>' +
     '<div class="muted small">어느 학생회인가요? 규칙팩만 바꾸면 다른 학과·대학 학생회에도 그대로 씁니다. 모든 자료는 이 기기에만 저장됩니다.</div>' +
     '<div class="onboard-list">' +
@@ -2292,7 +2305,85 @@ const collabRt = {
 function nowStamp(){ return todayStr() + ' ' + nowHM(); }
 function sanitizeOrgId(s){ return String(s || '').trim().toLowerCase().replace(/[^a-z0-9\-_]/g, '-').replace(/^-+|-+$/g, '').slice(0, 40); }
 function genInviteCode(){ const ch = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 6; i++) s += ch[Math.floor(Math.random() * ch.length)]; return s; }
-function inviteLink(orgId){ return APP_BASE_URL + '?join=' + encodeURIComponent(orgId || ''); }
+/* ---------- v1.2.1 원클릭 자동 연결 초대 링크 ----------
+   형식: https://<앱>/?join=<orgId>&code=<inviteCode>#cfg=<base64url(JSON)>
+   - #cfg= (URL 해시) 는 서버로 전송되지 않고 Referrer 에도 남지 않는다 (URL 조각은 HTTP 요청에 포함되지 않음).
+   - 담는 값은 이 기기의 firebaseConfig 공개용 웹 설정 7개 키뿐이며, 저장소 소스에는 아무 값도 하드코딩하지 않는다.
+   - 설정이 없거나 인코딩 결과가 너무 길면 기존 ?join=<orgId> 형태로 안전하게 fallback. */
+const INVITE_CFG_MAX = 1500;
+const INVITE_CFG_KEYS = ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId', 'measurementId'];
+const inviteNotice = { kind: '', text: '' };
+
+function pickInviteConfig(cfg){
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return null;
+  const out = {};
+  INVITE_CFG_KEYS.forEach(k => { const v = cfg[k]; if (v !== undefined && v !== null && String(v).trim() !== '') out[k] = String(v).trim(); });
+  if (!out.apiKey || !out.projectId) return null;
+  return out;
+}
+function b64urlEncodeUtf8(str){
+  const bytes = new TextEncoder().encode(String(str));
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function b64urlDecodeUtf8(s){
+  const t = String(s || '').replace(/-/g, '+').replace(/_/g, '/');
+  const pad = t + '='.repeat((4 - (t.length % 4)) % 4);
+  const bin = atob(pad);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder('utf-8').decode(bytes);
+}
+function encodeInviteConfig(cfg){
+  const p = pickInviteConfig(cfg);
+  if (!p) return '';
+  try { return b64urlEncodeUtf8(JSON.stringify(p)); } catch (e) { return ''; }
+}
+function decodeInviteConfig(raw){
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s) throw new Error('초대 링크에 Firebase 설정(#cfg) 값이 비어 있습니다.');
+  if (s.length > 4096) throw new Error('초대 링크의 Firebase 설정(#cfg)이 너무 길어 읽을 수 없습니다.');
+  if (!/^[A-Za-z0-9_-]+$/.test(s)) throw new Error('초대 링크의 Firebase 설정(#cfg) 형식이 올바르지 않습니다.');
+  let obj = null;
+  try { obj = JSON.parse(b64urlDecodeUtf8(s)); } catch (e) { obj = null; }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('초대 링크의 Firebase 설정(#cfg)이 손상되어 읽을 수 없습니다.');
+  const cfg = {};
+  INVITE_CFG_KEYS.forEach(k => { const v = obj[k]; if (typeof v === 'string' && v.trim()) cfg[k] = v.trim(); });
+  if (!cfg.apiKey || !cfg.projectId) throw new Error('초대 링크의 Firebase 설정(#cfg)에 apiKey 또는 projectId 가 없습니다.');
+  return cfg;
+}
+function inviteLink(orgId, inviteCode){
+  const id = String(orgId || '');
+  const c = (st && st.settings && st.settings.collab) || null;
+  const codeRaw = inviteCode !== undefined ? inviteCode : (c ? c.inviteCode : '');
+  const code = String(codeRaw || '').trim();
+  let url = APP_BASE_URL + '?join=' + encodeURIComponent(id);
+  if (code) url += '&code=' + encodeURIComponent(code);
+  const enc = c ? encodeInviteConfig(c.config) : '';
+  if (enc && enc.length <= INVITE_CFG_MAX) url += '#cfg=' + enc;
+  return url;
+}
+function setInviteNotice(kind, text){ inviteNotice.kind = kind || ''; inviteNotice.text = text || ''; }
+function inviteNoticeHTML(){
+  if (!inviteNotice.text) return '';
+  const cls = inviteNotice.kind === 'ok' ? 'ok' : (inviteNotice.kind === 'error' ? 'err' : 'warn');
+  return '<div class="invite-banner ' + cls + '" id="inviteBanner" role="status">' + inviteNotice.text + '</div>';
+}
+function cleanInviteHash(){
+  try {
+    const h = String(location.hash || '');
+    if (!h) return;
+    const hp = new URLSearchParams(h.replace(/^#/, ''));
+    if (!hp.has('cfg')) return;
+    hp.delete('cfg');
+    const rest = hp.toString();
+    history.replaceState(null, '', location.pathname + location.search + (rest ? '#' + rest : ''));
+  } catch (e) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e2) {} }
+}
+function cleanInviteUrlAll(){
+  try { history.replaceState(null, '', location.pathname); } catch (e) {}
+}
 function mapJson(list){ const m = {}; (list || []).forEach(x => { if (x && x.id) m[x.id] = JSON.stringify(x); }); return m; }
 
 function validateFirebaseConfig(cfg){
@@ -2503,6 +2594,7 @@ async function handleAuthUser(user){
     save({remote: true}); render(); return;
   }
   c.uid = user.uid; c.email = user.email || ''; c.displayName = user.displayName || '';
+  if (inviteNotice.kind === 'ok') { inviteNotice.kind = ''; inviteNotice.text = ''; }
   const orgRef = sdk.doc(db, 'organizations', c.orgId);
   let orgSnap;
   try { orgSnap = await sdk.getDoc(orgRef); } catch (e) { handleCollabError(e, '팀 정보를 읽지 못했습니다'); return; }
@@ -2649,10 +2741,10 @@ function collabFoldHTML(){
     '<span class="badge ' + chipTone + '" id="collabStatusBadge" data-sync-state="' + chip.state + '">' + esc(chip.text) + '</span>' +
     '<span class="badge ' + meta.badge + '" id="collabRoleBadge" data-role="' + r + '">내 역할: ' + esc(meta.label) + '</span>' +
     '<span class="spacer"></span><span class="tiny muted">' + esc(meta.desc) + '</span></div>';
-  if (c.joinFromLink) {
+  if (c.joinFromLink && !c.configured) {
     h += '<div class="collab-note" id="collabJoinBanner">🔗 초대 링크로 들어오셨습니다 — 팀 ID <b>' + esc(c.joinFromLink) + '</b>. 아래 3단계로 Firebase를 연결하고 로그인하면 합류됩니다.</div>';
   }
-  h += '<div class="collab-guide" id="collabGuide">' +
+  if (!c.configured) h += '<div class="collab-guide" id="collabGuide">' +
     '<div class="collab-guide-title">🚀 처음이세요? 딱 3단계면 팀 공유가 켜집니다 (무료 Spark 요금제 · 카드 등록 없음)</div>' +
     '<ol class="collab-steps">' +
     '<li class="collab-step" data-step="1"><b>1단계 · Firebase 프로젝트 만들기</b><div>① <code>console.firebase.google.com</code> 접속 → <b>프로젝트 추가</b> → 프로젝트 이름 입력(예: 우리학과-학생회) → 계속 → Google 애널리틱스는 <b>사용 안 함</b> → <b>프로젝트 만들기</b>.</div></li>' +
@@ -2696,7 +2788,7 @@ function collabFoldHTML(){
       '<div class="kv"><span>초대 코드</span><b id="collabInviteCode">' + esc(c.inviteCode || '연결 후 자동 생성') + '</b></div>' +
       '<div class="copybox" id="collabInviteLink">' + esc(inviteLink(c.orgId)) + '</div>' +
       '<div class="row" style="margin-top:4px"><button class="btn sm" id="btnCopyInvite" onclick="App.collabCopyInvite()">📋 초대 링크 복사</button>' +
-      '<span class="tiny muted">팀원은 이 링크로 들어와 로그인 → 초대 코드 입력 → 회장 승인 후 사용합니다.</span></div>';
+      '<span class="tiny muted" id="collabInviteGuide">팀원은 <b>링크만 누르면 자동 연결</b> → 이메일·비밀번호 입력 후 가입 → 회장 승인 후 사용합니다.</span></div>';
     h += '<div class="sub">④ 첫 업로드 (로컬 → 클라우드 마이그레이션)</div>' +
       '<div class="row">' +
       (canAdmin() ? '<button class="btn sm primary" id="btnCollabMigrate" onclick="App.collabMigrate()">⬆ 로컬 데이터를 클라우드로 첫 업로드</button>' : '<span class="tiny muted" id="collabMigrateNote">첫 업로드는 관리자(회장)만 실행할 수 있습니다.</span>') +
@@ -3695,9 +3787,9 @@ const App = {
   },
   async collabCopyInvite(){
     const c = collabState(); if (!c.orgId) { toast('먼저 Firebase에 연결해 팀 ID를 만드세요'); return; }
-    const text = inviteLink(c.orgId) + '\n팀 ID: ' + c.orgId + (c.inviteCode ? '\n초대 코드: ' + c.inviteCode : '');
+    const text = inviteLink(c.orgId, c.inviteCode);
     const ok = await copyToClipboard(text);
-    toast(ok ? '초대 링크·초대 코드를 복사했습니다 — 팀원에게 보내세요' : '복사 실패 — 길게 눌러 복사하세요');
+    toast(ok ? '원클릭 초대 링크를 복사했습니다 — 팀원은 링크만 누르면 자동 연결됩니다' : '복사 실패 — 길게 눌러 복사하세요');
   },
   async collabMigrate(){
     if (!guard('admin')) return;
@@ -3798,6 +3890,10 @@ window.Council = {
     PHOTO_MAX_SIDE, PHOTO_QUALITY, APP_BASE_URL, FIREBASE_SDK_VERSION,
     parseConfig: parseFirebaseConfig, validateConfig: validateFirebaseConfig,
     inviteLink, sanitizeOrgId,
+    INVITE_CFG_MAX, encodeInviteConfig, decodeInviteConfig, b64urlEncode: b64urlEncodeUtf8, b64urlDecode: b64urlDecodeUtf8,
+    get inviteNotice(){ return { kind: inviteNotice.kind, text: inviteNotice.text }; },
+    setInviteNotice: function(kind, text){ setInviteNotice(kind, text); render(); },
+    applyInviteFromLocation: function(){ return applyInviteFromLocation(); },
     get role(){ return currentRole(); },
     get chip(){ return syncChip(); },
     get state(){ return collabState(); },
@@ -3808,20 +3904,103 @@ window.Council = {
   }
 };
 
+/* v1.2.1 초대 링크 진입 처리 (구버전 ?join= / 신버전 ?join=&code=#cfg=)
+   반환: {mode:'auto'|'join'|'invalid'|'already-logged-in'|'already-configured'|null} */
+function applyInviteFromLocation(){
+  let q;
+  try { q = new URLSearchParams(location.search); } catch (e) { return null; }
+  const joinRaw = q.get('join');
+  const code = String(q.get('code') || '').trim();
+  const hashStr = String(location.hash || '');
+  const hasCfg = /(?:^#|&)cfg=/.test(hashStr);
+  if (!joinRaw && !hasCfg) return null;
+  const c = collabState();
+  const join = joinRaw ? sanitizeOrgId(joinRaw) : '';
+  if (!hasCfg) {
+    // 구버전 ?join=<orgId> 링크 (cfg 없음) — 기존 동작 그대로
+    if (!join) return null;
+    if (c.configured && c.orgId === join) {
+      ui.openFolds.add('collab'); if (st.onboarded) ui.tab = 'settings';
+      return {mode: 'already-configured', orgId: join};
+    }
+    c.joinFromLink = join; c.orgId = join;
+    if (code) c.enteredInvite = code;
+    ui.openFolds.add('collab'); save({remote: true}); if (st.onboarded) ui.tab = 'settings';
+    return {mode: 'join', orgId: join};
+  }
+  // 신버전: #cfg= 포함
+  let cfgRaw = '';
+  try { cfgRaw = new URLSearchParams(hashStr.replace(/^#/, '')).get('cfg') || ''; } catch (e) { cfgRaw = ''; }
+  if (!join) {
+    setInviteNotice('error', '⚠️ 초대 링크에 팀 ID(?join=)가 없어 자동 연결하지 못했어요. 회장에게 받은 초대 링크를 다시 눌러 주세요.');
+    ui.tab = 'settings'; ui.openFolds.add('collab');
+    cleanInviteHash();
+    return {mode: 'invalid', error: 'no-join'};
+  }
+  if (c.uid) {
+    // 이미 로그인된 상태 — 덮어쓰지 않고 안전하게 안내만 한다
+    const who = esc(c.email || '로그인한 계정');
+    if (c.orgId === join) {
+      setInviteNotice('ok', '✅ 이미 <b>' + who + '</b> 계정으로 이 팀에 로그인되어 있어요. 아래에서 상태를 새로고침하거나 바로 사용하세요.');
+      cleanInviteUrlAll();
+    } else {
+      setInviteNotice('warn', '⚠️ 이미 <b>' + who + '</b> 계정으로 <b>' + esc(c.orgName || c.orgId) + '</b>에 로그인되어 있어요. <b>' + esc(join) + '</b> 팀으로 옮기려면 먼저 아래 [로그아웃]을 누른 뒤 이 초대 링크를 다시 열어 주세요.');
+    }
+    ui.tab = 'settings'; ui.openFolds.add('collab');
+    return {mode: 'already-logged-in', orgId: join, sameOrg: c.orgId === join};
+  }
+  let cfg;
+  try {
+    cfg = decodeInviteConfig(cfgRaw);
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    setInviteNotice('error', '⚠️ ' + esc(msg) + ' 링크가 잘못되었거나 일부가 빠졌을 수 있어요. 회장에게 받은 초대 링크를 다시 눌러 주세요.');
+    c.joinFromLink = join; c.orgId = join; if (code) c.enteredInvite = code;
+    ui.tab = 'settings'; ui.openFolds.add('collab');
+    cleanInviteHash();
+    save({remote: true});
+    return {mode: 'invalid', error: msg, orgId: join};
+  }
+  // 정상 초대 링크: firebaseConfig·팀 ID·초대 코드 자동 저장 + Firebase 자동 연결
+  c.config = cfg; c.orgId = join; c.orgName = ''; c.enteredInvite = code || '';
+  c.configured = true; c.status = 'connecting'; c.statusMsg = 'Firebase 연결 중…';
+  c.sim = ''; c.cloudEmpty = false; c.joinFromLink = join; c.inviteCode = '';
+  if (!st.onboarded) st.onboarded = true; // 새 기기도 링크만 누르면 바로 로그인 화면으로
+  ui.tab = 'settings'; ui.openFolds.add('collab');
+  setInviteNotice('ok', '🎉 팀 초대 링크가 자동 적용됐어요! 이메일·비밀번호만 입력하고 [처음이면 계정 만들기]를 눌러 주세요.');
+  save({remote: true});
+  cleanInviteUrlAll();
+  return {mode: 'auto', orgId: join, code: code, config: cfg};
+}
+
+async function startCollabAutoConnect(){
+  const c = collabState();
+  if (!c.configured || !c.config) return;
+  try {
+    await ensureAuthAndStart();
+  } catch (e) {
+    c.status = 'need_login'; c.statusMsg = '인터넷 연결 후 [🔌 Firebase 연결]을 다시 눌러 주세요';
+    save({remote: true});
+    if (inviteNotice.kind === 'ok') setInviteNotice('warn', '🔌 Firebase 연결을 마무리하지 못했어요. 인터넷 연결을 확인한 뒤 아래 [🔌 Firebase 연결] 버튼을 한 번 눌러 주세요.');
+    if (ui.tab === 'settings') render();
+  }
+}
+
 function init(){
   loadState();
-  try {
-    const q = new URLSearchParams(location.search);
-    const join = q.get('join');
-    if (join) {
-      const j = sanitizeOrgId(join);
-      if (j) { const c = collabState(); c.joinFromLink = j; c.orgId = j; ui.openFolds.add('collab'); save({remote: true}); if (st.onboarded) ui.tab = 'settings'; }
-    }
-  } catch (e) {}
+  let inviteEntry = null;
+  try { inviteEntry = applyInviteFromLocation(); } catch (e) { console.warn('초대 링크 처리 실패', e); }
   window.addEventListener('resize', () => { if (ui.printReceipt) fitPrintPreview(); });
-  if (st.settings.dark) document.documentElement.setAttribute('data-theme', 'dark');
+  if (st.settings.dark) document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.setAttribute('data-theme', 'light');
   render();
   bindEvents();
+  if (inviteEntry && inviteEntry.mode === 'auto') { startCollabAutoConnect().catch(() => {}); }
+  else if (inviteEntry && inviteEntry.mode === 'already-logged-in') { /* 기존 세션 유지 */ }
+  else {
+    // 저장된 firebaseConfig 가 있으면 다시 열어도 자동 재연결 (로그인 세션 복원)
+    const c0 = collabState();
+    if (c0.configured && c0.config && !c0.uid && !c0.sim) startCollabAutoConnect().catch(() => {});
+  }
   window.addEventListener('offline', () => { if (collabActive()) { const c = collabState(); c.status = 'offline'; c.statusMsg = '오프라인 대기 — 연결되면 자동 재동기화'; save({remote: true}); if (ui.tab === 'settings') render(); } });
   window.addEventListener('online', () => { if (collabActive()) { const c = collabState(); c.status = 'online'; c.statusMsg = '실시간 동기화 중'; save({remote: true}); pushLocalChanges().catch(() => {}); if (ui.tab === 'settings') render(); } });
   if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
