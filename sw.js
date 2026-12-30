@@ -1,7 +1,7 @@
 /* 학생회 자동화 — 오프라인 앱 셸 서비스 워커 (같은 출처만 캐시, 네트워크 우선 → 실패 시 캐시) */
-/* v1.3.2: CACHE_NAME 갱신 — 읽기 전용(viewer) 권한 오류 배지 수정 (members 목록 구독은 회장·감사만 · members 권한 오류 방어) · message SKIP_WAITING → self.skipWaiting() · activate 는 my-council-app-* 캐시만 정리(다른 앱 캐시 보호) */
+/* v1.3.3: CACHE_NAME 갱신 — 1줄 짧은 초대 링크(is.gd JSON API · CORS 실측 · 실패/오프라인 시 #cfg= 긴 링크 자동 폴백 · shortUrl 캐시·invites/{pin}.shortUrl 선택 저장) · message SKIP_WAITING → self.skipWaiting() · activate 는 my-council-app-* 캐시만 정리(다른 앱 캐시 보호) */
 const CACHE_PREFIX = "my-council-app-";
-const CACHE_NAME = "my-council-app-v1.3.2";
+const CACHE_NAME = "my-council-app-v1.3.3";
 const APP_SHELL = [
   "./",
   "./index.html",

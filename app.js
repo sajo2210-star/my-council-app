@@ -1,5 +1,13 @@
 /* =====================================================================
-   학생회 자동화 v1.3.2 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   학생회 자동화 v1.3.3 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   v1.3.3 (1줄 짧은 초대 링크): 카톡 초대장의 긴 링크(?join=&code=#cfg=…)를 1줄 단축 링크(https://is.gd/xxxxxx)로
+           · 무료 단축 서비스 실측(2026-12-30): is.gd JSON API(create.php?format=json&url=…) = Access-Control-Allow-Origin: * + JSON shorturl
+             → GitHub Pages 정적 앱의 브라우저 fetch 로 동작 확인 · 301 Location 이 원래 링크의 #cfg= 해시까지 그대로 보존
+             (format=simple 은 CORS 헤더 없음 · tinyurl 은 ACAO=https://tinyurl.com 만 허용 → 미사용)
+           · 카톡 초대장 문구 초슬림: '[팀] 초대장 / 직위 / 승인번호 / 링크: https://is.gd/… / (링크 누르고 이름+번호만 입력하면 끝!)'
+           · 실패·오프라인(6초 타임아웃) 시 기존 긴 링크(#cfg=)로 자동 폴백 + 카드 아래 작은 안내 1줄
+           · 한 번 만든 단축 링크는 invites/{pin}.shortUrl · c.shortLinks 캐시 · ui.lastPinInvite 에 저장해 다시 호출하지 않고 재사용
+             (firestore.rules inviteValid() 는 추가 필드 허용 — 규칙 변경 없음)
    v1.3.2 (버그 수정): 읽기 전용(viewer)으로 승인번호 입장한 팀원(예: 회장비서)의 헤더 동기화 칩이
            🟢 실시간 동기화 중 대신 🔴 권한 오류로 표시되던 문제.
            원인: Firestore 규칙상 members/{uid} 는 본인·회장(isAdmin)·감사(canAudit)만 읽을 수 있는데
@@ -42,7 +50,7 @@
 (function () {
 'use strict';
 
-const APP_VERSION = 'v1.3.2';
+const APP_VERSION = 'v1.3.3';
 const APP_CACHE_PREFIX = 'my-council-app-';
 const STORAGE_KEY = 'council_app_v1_state';
 const APP_BASE_URL = 'https://sajo2210-star.github.io/my-council-app/';
@@ -563,7 +571,8 @@ function freshCollab(){
     uid: '', email: '', displayName: '',
     authMode: '', pinJoinError: '', pinDraftName: '', pinDraftCode: '',
     members: [], auditLogs: [],
-    cloudEmpty: false, migratedAt: '', lastSyncAt: '', joinFromLink: ''
+    cloudEmpty: false, migratedAt: '', lastSyncAt: '', joinFromLink: '',
+    shortLinks: {} // v1.3.3: 승인번호(pin)별 1줄 단축 링크 캐시 (https://is.gd/… · 다시 호출하지 않고 재사용)
   };
 }
 function freshState(rulepack){
@@ -583,6 +592,7 @@ function normalizeState(s){
   if (typeof out.settings.dark !== 'boolean') out.settings.dark = true; // v1.2.1: 기본 테마 = 다크 (직접 라이트를 고른 경우만 light 유지)
   out.settings.collab = Object.assign(freshCollab(), (s && s.settings && s.settings.collab) || {});
   if (!Array.isArray(out.settings.collab.invites)) out.settings.collab.invites = [];
+  if (!out.settings.collab.shortLinks || typeof out.settings.collab.shortLinks !== 'object' || Array.isArray(out.settings.collab.shortLinks)) out.settings.collab.shortLinks = {};
   const bp = (out.settings.budgetPlan && typeof out.settings.budgetPlan === 'object') ? out.settings.budgetPlan : {};
   out.settings.budgetPlan = { carryover: (bp.carryover === undefined || bp.carryover === null ? 0 : bp.carryover), headcounts: (bp.headcounts && typeof bp.headcounts === 'object' ? bp.headcounts : {}), allocations: (bp.allocations && typeof bp.allocations === 'object' ? bp.allocations : {}) };
   ['org','events','docs','receipts','ledger','tasks','audits','notices','comments'].forEach(k => { if (!Array.isArray(out[k])) out[k] = []; });
@@ -2834,7 +2844,7 @@ function inviteStoreReady(){
 }
 function normalizeInviteDoc(x){
   if (!x || typeof x !== 'object' || !x.code) return null;
-  return { code: String(x.code).toUpperCase(), role: x.role || 'pending', roleLabel: x.roleLabel || '', presetKey: x.presetKey || '', canAudit: x.canAudit === true, maskSensitive: x.maskSensitive === true, createdBy: x.createdBy || '', createdAt: x.createdAt || '', active: x.active !== false };
+  return { code: String(x.code).toUpperCase(), role: x.role || 'pending', roleLabel: x.roleLabel || '', presetKey: x.presetKey || '', canAudit: x.canAudit === true, maskSensitive: x.maskSensitive === true, createdBy: x.createdBy || '', createdAt: x.createdAt || '', active: x.active !== false, shortUrl: isValidShortUrl(x.shortUrl) ? String(x.shortUrl).trim() : '' };
 }
 async function loadInvites(){
   const c = collabState();
@@ -2842,6 +2852,8 @@ async function loadInvites(){
   try {
     const list = await inviteStore().load(c.orgId);
     const arr = (list || []).map(normalizeInviteDoc).filter(Boolean).filter(x => x.active !== false);
+    if (!c.shortLinks || typeof c.shortLinks !== 'object') c.shortLinks = {};
+    arr.forEach(x => { if (x.shortUrl) c.shortLinks[x.code] = x.shortUrl; });
     const j = JSON.stringify(arr);
     if (j !== JSON.stringify(c.invites || [])) { c.invites = arr; save({remote: true}); if (ui.tab === 'settings') render(); }
     return c.invites || [];
@@ -3373,18 +3385,85 @@ function pinInviteLink(orgId, pin){
   if (enc && enc.length <= INVITE_CFG_MAX) url += '#cfg=' + enc;
   return url;
 }
-function pinInviteMessage(inv){
+/* ============================ v1.3.3 1줄 짧은 초대 링크 ============================
+   - 무료 단축 서비스 실측(2026-12-30): https://is.gd/create.php?format=json&url=<encodeURIComponent(긴 초대 링크)>
+       응답 헤더 Access-Control-Allow-Origin: * · JSON { "shorturl": "https://is.gd/xxxxxx" } → 브라우저 fetch 그대로 사용
+       301 Location 헤더가 원래 링크의 #cfg=<base64url> 해시까지 그대로 보존(브라우저 이동 후 해시 유지) → 받는 사람 앱은 기존 #cfg= 진입 그대로 동작
+       (format=simple 은 CORS 헤더 없음 · tinyurl 은 ACAO=https://tinyurl.com 만 허용 → 사용하지 않음)
+   - 실패(오프라인 · 6초 타임아웃 · 차단 · 응답 이상) 시 null → 호출부에서 기존 긴 링크(#cfg= 포함)로 자동 폴백
+   - 한 번 만든 단축 링크는 invites/{pin}.shortUrl 문서 필드 · c.shortLinks[pin] 캐시 · ui.lastPinInvite.shortUrl 에 저장해 다시 호출하지 않고 재사용 */
+const SHORTLINK_SERVICE = 'https://is.gd/create.php';
+const SHORTLINK_TIMEOUT_MS = 6000;
+const SHORTLINK_RE = /^https:\/\/(?:is\.gd|v\.gd)\/[A-Za-z0-9_-]{2,32}$/;
+let shortLinkOverride = null; // 검증·테스트용 주입 훅: async (longUrl) => shortUrl | null
+let pinInviteBusy = false;    // v1.3.3: 짧은 링크를 만드는 동안 버튼 잠금 표시
+function isValidShortUrl(u){ return typeof u === 'string' && SHORTLINK_RE.test(u.trim()); }
+async function shortenInviteUrl(longUrl){
+  const target = String(longUrl || '').trim();
+  if (!/^https?:\/\//i.test(target)) return null;
+  if (typeof shortLinkOverride === 'function') {
+    try { const r = await shortLinkOverride(target); return isValidShortUrl(r) ? String(r).trim() : null; } catch (e) { return null; }
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return null; // 오프라인 → 즉시 폴백
+  let timer = null;
+  try {
+    const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    if (ctrl) timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, SHORTLINK_TIMEOUT_MS);
+    let res = null;
+    try {
+      res = await fetch(SHORTLINK_SERVICE + '?format=json&url=' + encodeURIComponent(target), {
+        method: 'GET', mode: 'cors', credentials: 'omit', cache: 'no-store', signal: ctrl ? ctrl.signal : undefined
+      });
+    } finally { if (timer) { clearTimeout(timer); timer = null; } }
+    if (!res || !res.ok) return null;
+    let data = null;
+    try { data = await res.json(); } catch (e) { data = null; }
+    const s = data && (data.shorturl || data.shortUrl || data.short_url);
+    return isValidShortUrl(s) ? String(s).trim() : null;
+  } catch (e) { return null; }
+}
+function inviteShortLinkOf(inv){
+  const c = collabState();
+  const code = String((inv && inv.code) || '');
+  if (inv && isValidShortUrl(inv.shortUrl)) return String(inv.shortUrl).trim();
+  const cached = (c && c.shortLinks && code) ? c.shortLinks[code] : '';
+  return isValidShortUrl(cached) ? String(cached).trim() : '';
+}
+function cacheInviteShortLink(code, shortUrl){
+  const c = collabState();
+  const key = String(code || '').trim();
+  if (!key || !isValidShortUrl(shortUrl)) return '';
+  if (!c.shortLinks || typeof c.shortLinks !== 'object') c.shortLinks = {};
+  c.shortLinks[key] = String(shortUrl).trim();
+  return c.shortLinks[key];
+}
+/* 활성 초대장 [복사] 등 — 이미 만든 단축 링크가 있으면 그대로 재사용(서비스 재호출 0), 없을 때만 1번 호출 후 캐시·선택 저장 */
+async function ensureInviteShortUrl(inv){
+  const c = collabState();
+  const code = String((inv && inv.code) || '');
+  const have = inviteShortLinkOf(inv);
+  if (have) return { shortUrl: have, cached: true };
+  const shortUrl = (await shortenInviteUrl(pinInviteLink(c.orgId, code))) || '';
+  if (!shortUrl) return { shortUrl: '', cached: false };
+  cacheInviteShortLink(code, shortUrl);
+  if (inv) inv.shortUrl = shortUrl;
+  // 초대 문서에 shortUrl 선택 저장 — firestore.rules inviteValid() 는 추가 필드를 허용한다(규칙 변경 없음). 실패해도 로컬 캐시로 계속 사용
+  try { if (inviteStoreReady()) await inviteStore().update(c.orgId, code, { shortUrl: shortUrl }); } catch (e) { console.warn('초대 문서 shortUrl 저장 실패(로컬 캐시는 유지)', e); }
+  save({ remote: true });
+  return { shortUrl: shortUrl, cached: false };
+}
+function pinInviteMessage(inv, shortUrlOpt){
   const c = collabState();
   const team = c.orgName || c.orgId || '학생회';
   const label = (inv && (inv.roleLabel || (presetByKey(inv.presetKey) || {}).label || inv.role)) || '';
+  const raw = shortUrlOpt !== undefined ? shortUrlOpt : inviteShortLinkOf(inv);
+  const short = isValidShortUrl(raw) ? String(raw).trim() : '';
   return [
-    '[' + team + '] 학생회 앱 초대장',
+    '[' + team + '] 초대장',
     '직위: ' + label,
     '승인번호: ' + inv.code,
-    '링크: ' + pinInviteLink(c.orgId, inv.code),
-    '',
-    '1) 링크를 누르고 앱을 여세요',
-    '2) [내 이름] + [승인번호 6자리]만 입력하면 바로 시작됩니다!'
+    '링크: ' + (short || pinInviteLink(c.orgId, inv.code)),
+    '(링크 누르고 이름+번호만 입력하면 끝!)'
   ].join('\n');
 }
 function pinMemberPayload(inv, code, displayName, user){
@@ -3502,12 +3581,14 @@ function inviteMakerCardHTML(){
     '<select id="invitePermSelect" aria-label="권한 선택" onchange="App.onPinInvitePermChange(this)">' +
     permOpts.map(o => '<option value="' + o.v + '"' + (s.perm === o.v ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('') +
     '</select>' +
-    '<button type="button" class="btn primary hero-btn" id="btnCreatePinInvite" onclick="App.createPinInvite()">📨 초대장 + 6자리 번호 만들기</button>' +
+    '<button type="button" class="btn primary hero-btn" id="btnCreatePinInvite" onclick="App.createPinInvite()"' + (pinInviteBusy ? ' disabled' : '') + '>' + (pinInviteBusy ? '⏳ 짧은 링크 만드는 중…' : '📨 초대장 + 6자리 번호 만들기') + '</button>' +
     '<div class="pin-invite-error tiny" id="pinInviteError" role="alert"></div>';
   if (ui.lastPinInvite && ui.lastPinInvite.text) {
+    const lastShort = isValidShortUrl(ui.lastPinInvite.shortUrl) ? String(ui.lastPinInvite.shortUrl).trim() : '';
     h += '<div class="pin-last-invite" id="pinLastInvite">' +
       '<div class="row" style="margin-top:8px"><b class="small">✅ 방금 만든 초대장</b><span class="badge green">' + esc(ui.lastPinInvite.label) + '</span><b class="mono pin-code-big">' + esc(ui.lastPinInvite.code) + '</b></div>' +
       '<div class="copybox pin-invite-msg" id="pinInviteLastText">' + esc(ui.lastPinInvite.text) + '</div>' +
+      (lastShort ? '' : '<div class="tiny muted pin-short-note" id="pinShortNote" role="status">단축 링크 연결이 잠시 안 돼 기본 링크로 만들었어요.</div>') +
       '<div class="row invite-actions"><button type="button" class="btn sm primary" id="btnCopyLastPinInvite" onclick="App.copyPinInvite(\'' + esc(ui.lastPinInvite.code) + '\')">📋 초대장 복사</button></div></div>';
   }
   const invs = (c.invites || []).filter(i => i && i.code && i.active !== false);
@@ -3516,10 +3597,12 @@ function inviteMakerCardHTML(){
   else {
     invs.slice().reverse().forEach(inv => {
       const lbl = inv.roleLabel || (presetByKey(inv.presetKey) || {}).label || inv.role || '';
+      const invShort = inviteShortLinkOf(inv); // v1.3.3: 이미 만든 1줄 단축 링크가 있으면 표시(다시 호출하지 않음)
       h += '<div class="invite-item pin-inv-item" data-pin-code="' + esc(inv.code) + '">' +
         '<div class="row nowrap"><b class="mono pin-code-big">' + esc(inv.code) + '</b>' +
         '<span class="badge ' + (inv.role === 'editor' ? 'green' : inv.role === 'pending' ? 'red' : 'yellow') + '">' + esc(lbl) + '</span>' +
         '<span class="tiny muted grow">' + esc(inv.createdAt || '') + '</span></div>' +
+        (invShort ? '<div class="tiny muted pin-short-line" data-pin-short="' + esc(inv.code) + '">🔗 <span class="mono pin-short-url">' + esc(invShort) + '</span></div>' : '') +
         '<div class="row invite-actions"><button type="button" class="btn sm" data-pin-copy="' + esc(inv.code) + '" onclick="App.copyPinInvite(this.dataset.pinCopy)">📋 복사</button>' +
         '<button type="button" class="btn sm danger" data-pin-cancel="' + esc(inv.code) + '" onclick="App.cancelPinInvite(this.dataset.pinCancel)">취소</button></div>' +
         '</div>';
@@ -5081,15 +5164,23 @@ const App = {
       syncRolePresetsToRemote();
     }
     const pin = genPinCode((c.invites || []).filter(i => i && i.active !== false).map(i => i.code).concat([c.inviteCode || '']));
+    // v1.3.3: 1줄 짧은 링크 — is.gd JSON API(CORS 실측). 실패·오프라인·6초 시간 초과 시 null → 기존 긴 링크(#cfg=)로 자동 폴백
+    if (pinInviteBusy) return;
+    pinInviteBusy = true; render();
+    let shortUrl = '';
+    try { shortUrl = (await shortenInviteUrl(pinInviteLink(c.orgId, pin))) || ''; } catch (e) { shortUrl = ''; }
     const doc = { code: pin, role: f.role, roleLabel: label, presetKey: preset.key, canAudit: f.canAudit, maskSensitive: f.maskSensitive, createdBy: c.uid || c.email || adminLabel(), createdAt: nowStamp(), active: true };
+    if (shortUrl) doc.shortUrl = shortUrl; // invites/{pin}.shortUrl 선택 저장(firestore.rules inviteValid 는 추가 필드 허용)
     try { await inviteStore().save(c.orgId, pin, doc); }
-    catch (e) { handleCollabError(e, '초대장을 만들지 못했습니다'); return; }
+    catch (e) { pinInviteBusy = false; render(); handleCollabError(e, '초대장을 만들지 못했습니다'); return; }
+    if (shortUrl) cacheInviteShortLink(pin, shortUrl);
     const inv = normalizeInviteDoc(doc);
     c.invites = (c.invites || []).filter(x => x.code !== pin);
     c.invites.push(inv);
     logAudit(autoAdded ? '직위 추가' : '승인번호 초대 생성', (autoAdded ? label + ' (' + roleInvitePermText(preset) + ') · ' : '') + '[' + label + '] ' + pin);
-    const text = pinInviteMessage(inv);
-    ui.lastPinInvite = { code: pin, label: label, text: text };
+    const text = pinInviteMessage(inv, shortUrl);
+    ui.lastPinInvite = { code: pin, label: label, text: text, shortUrl: shortUrl };
+    pinInviteBusy = false;
     const okCopy = await copyToClipboard(text);
     save({remote: true}); render();
     const newMsg = autoAdded ? ('새 직위 [' + label + ']이(가) 자동 추가되고 승인번호 ' + pin + '이 만들어졌어요!' + (okCopy ? ' (초대장 복사됨)' : '')) : ('🎉 [' + label + '] 승인번호 ' + pin + ' 초대장을 만들고 복사했어요 — 카톡에 붙여넣으세요');
@@ -5099,7 +5190,20 @@ const App = {
     const c = collabState();
     const inv = (c.invites || []).find(x => x.code === code);
     if (!inv) { toast('초대장을 찾을 수 없습니다'); return; }
-    const ok = await copyToClipboard(pinInviteMessage(inv));
+    // v1.3.3: 이미 만든 단축 링크(inv.shortUrl · c.shortLinks 캐시)는 서비스 다시 호출 없이 그대로 재사용
+    let shortUrl = inviteShortLinkOf(inv);
+    let gained = false;
+    if (!shortUrl) {
+      const r = await ensureInviteShortUrl(inv);
+      shortUrl = r.shortUrl || '';
+      gained = !!shortUrl && !r.cached;
+    }
+    const text = pinInviteMessage(inv, shortUrl);
+    if (ui.lastPinInvite && ui.lastPinInvite.code === code) {
+      ui.lastPinInvite.text = text; ui.lastPinInvite.shortUrl = shortUrl;
+    }
+    const ok = await copyToClipboard(text);
+    if (gained) { save({remote: true}); render(); } // 목록의 1줄 단축 링크 표시·폴백 안내 갱신
     toast(ok ? ('[' + (inv.roleLabel || inv.code) + '] 승인번호 ' + inv.code + ' 초대장을 복사했습니다') : '복사 실패 — 길게 눌러 복사하세요');
   },
   async cancelPinInvite(code){
@@ -5372,6 +5476,15 @@ window.Council = {
     pinMemberPayload: pinMemberPayload,
     pinPermOptions: pinPermOptions,
     pinPermFields: pinPermFields,
+    /* v1.3.3 1줄 짧은 초대 링크 (is.gd JSON API · CORS 실측) */
+    SHORTLINK_SERVICE: SHORTLINK_SERVICE,
+    SHORTLINK_TIMEOUT_MS: SHORTLINK_TIMEOUT_MS,
+    shortenInviteUrl: shortenInviteUrl,
+    isValidShortUrl: isValidShortUrl,
+    inviteShortLinkOf: inviteShortLinkOf,
+    cacheInviteShortLink: cacheInviteShortLink,
+    ensureInviteShortUrl: ensureInviteShortUrl,
+    setShortLinker: function(fn){ shortLinkOverride = typeof fn === 'function' ? fn : null; },
     setSdkOverride: function(sdk){ fbSdkOverride = sdk || null; collabRt.sdk = null; },
     /* v1.3.2: 검증·복구용 — 실시간 데이터 구독을 해제했다가 subscribeData() 로 다시 건다 */
     resubscribeData: function(){ collabUnsubscribeData(); subscribeData(); },

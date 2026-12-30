@@ -1,9 +1,10 @@
-# 학생회 자동화 v1.3.2 — 정적 PWA (학생회 사업·예산·감사 관리 + Firebase 팀 공유)
+# 학생회 자동화 v1.3.3 — 정적 PWA (학생회 사업·예산·감사 관리 + Firebase 팀 공유)
 
 > 정본 근거: `work/student_council_ocr/student_council_automation_blueprint.md`, `work/student_council_ocr/student_council_rules_and_forms.md`
 > 미라클(`@choiuyeong340`)과 의논한 실무 포인트(실수 3가지·아이디어 5가지·2026 사업 3건 역검증)를 규정·K-YOULIFE 필드와 합쳐 넣었다.
 
 **유지비 0원 · 서버 없음 · 로컬 저장(localStorage) 기본 · 규칙팩 JSON 분리 · 오프라인 동작**
+**v1.3.3 추가: 1줄 짧은 초대 링크** — 우영님 “링크는 최소한으로 줄이고 깔끔하면 좋겠다” · “QR 코드 없이 짧은 단축 링크 (1줄 깔끔!)만”. 카톡 초대장의 긴 링크(`?join=…&code=…#cfg=…` 500자 안팎)를 무료 단축 서비스 **is.gd JSON API**(`https://is.gd/create.php?format=json&url=…`)로 줄여 **`링크: https://is.gd/xxxxxx` 1줄**로 바꿨다(실측: `Access-Control-Allow-Origin: *` → GitHub Pages 정적 앱의 브라우저 `fetch` 그대로 동작 · 301 `Location` 이 원래 링크의 `#cfg=<base64url>` 해시까지 그대로 보존 → 받는 사람 앱의 기존 승인번호 자동 채움 그대로 동작 · `format=simple` 은 CORS 헤더 없음 · tinyurl 은 ACAO=`https://tinyurl.com` 만 허용이라 미사용). 카톡 초대장 문구는 **`[팀] 초대장 / 직위 / 승인번호 / 링크: https://is.gd/… / (링크 누르고 이름+번호만 입력하면 끝!)` 5줄 초슬림**으로. 실패·오프라인(6초 타임아웃) 시 기존 긴 링크(`#cfg=`)로 **자동 폴백** + 카드 아래 작은 안내 1줄 `단축 링크 연결이 잠시 안 돼 기본 링크로 만들었어요.` · 한 번 만든 단축 링크는 `invites/{pin}.shortUrl`(선택 저장 · `firestore.rules` `inviteValid()` 는 추가 필드 허용 → **규칙 수정 없음**) · `c.shortLinks` 캐시 · `ui.lastPinInvite.shortUrl` 에 저장해 방금 만든 카드·활성 초대장 목록 `[📋 복사]` 에서 **다시 호출하지 않고 재사용** · 목록에 `🔗 https://is.gd/…` 1줄 표시 · 만드는 동안 버튼 `⏳ 짧은 링크 만드는 중…` 잠금 · `verify_v133_shortlink.py` **38/38 PASS** · `sw.js CACHE_NAME = my-council-app-v1.3.3`**
 **v1.3.2 수정+추가: ① 읽기 전용(viewer) 권한 오류 배지 수정 — `회장비서`(`viewer`, `canAudit:false`)로 승인번호 입장하면 화면·자료는 모두 정상인데 헤더 동기화 칩만 `🔴 권한 오류`로 표시되던 문제. 원인은 `firebase/firestore.rules` 의 `members/{uid}` 읽기 조건(`본인 || isAdmin || canAudit`)인데 `subscribeData()` 가 모든 역할에 `members` 컬렉션 전체 목록을 구독해 `permission-denied` 가 나고 `onErr → handleCollabError` 가 상태를 `error` 로 덮은 것. 이제 `members` 목록 구독은 `canAdmin() || canAuditRole()`(회장·총무부장·대의원 또는 `canAudit:true`)일 때만 시작하고 일반 열람은 본인 문서(`subscribeMember`)만 구독한다(역할이 viewer↔대의원/회장으로 바뀌면 자동 재구독/해제). `members` 목록에서만 `permission-denied` 가 나면 전체 상태(🟢 실시간 동기화 중)를 `🔴 권한 오류` 로 덮지 않도록 방어(다른 컬렉션의 권한 오류는 기존대로 표시) · ② **`👥 팀원 관리` 카드** — 회장(`canAdmin()`) 화면 ④ 설정 상단 `📨 초대장 만들기` 바로 아래에서 팀원별 **직책(입력·`rolePresets` 목록) + 권한(5종: 편집 가능(총무급)·열람·의견·감사(대의원급)·열람·의견(부회장급)·열람·자동 마스킹(교수님급)·회장(관리자)) + [변경] 버튼 1번** → `organizations/{orgId}/members/{uid}` 를 **`updateDoc` 한 번**으로 `role · roleLabel · roleName · presetKey · canAudit · maskSensitive · status:'active'` 즉시 갱신 → 상대방 기기는 `subscribeMember` 실시간 구독으로 **새로고침 없이 바로** 새 직책·권한 적용 · 없는 직책 이름은 `rolePresets` 에 자동 추가+`organizations/{orgId}.rolePresets` 동기화 · 본인(회장) 스스로 강등/삭제 차단 · `verify_v130_pin.py` 88/88 PASS(신규 V그룹 23항목) · `sw.js CACHE_NAME = my-council-app-v1.3.2` · `firebase/firestore.rules` 규칙 내용은 v1.3.0 그대로**
 **v1.3.1 핫픽스: 새로고침·재방문 뒤 저장된 로그인 세션 자동 복원 — v1.3.0 은 이메일·Google 로그인 회장(`c.uid` 저장·`authMode` '')이 새로고침하면 `init()` 의 자동 재연결 조건(`authMode==='anon' || !c.uid`)에 걸리지 않아 Firebase 가 열리지 않았고, 그 결과 `[✅ sajo2210@gmail.com님, 시작됐어요 · 회장 (관리자)]` 카드와 동시에 `📨 초대장 만들기` 카드가 실제 폼(직위 칩·입력칸·권한·만들기 버튼) 대신 `먼저 아래 [회장님 로그인 · 연결]에서 로그인하시면 승인번호를 만들 수 있어요` 안내로 되돌아갔다. 이제 `configured && config && !sim` 이면 로그인 방식과 무관하게 `startCollabAutoConnect()` 로 세션을 복원하고 auth 복원(uid 확정)·DB 준비 즉시 다시 렌더한다. 복원 중에는 카드에 `🔄 회장님 로그인 세션을 이어서 여는 중이에요…` 표시, 실패·로그아웃 상태에서만 로그인 안내. `[⚙️ 회장님 로그인 · 연결 열기]` 버튼은 `#foldAdvanced`·`#foldCollab` 두 `<details>` 를 모두 펼치고 `☁️ 팀 공유` 섹션으로 `scrollIntoView` + `summary` 포커스(기존 `window.scrollTo(0,0)` 때문에 화면 맨 위로 돌아가 안 열린 것처럼 보이던 문제 수정 · 세션이 끊긴 상태면 다시 연결 시도) · `verify_v130_pin.py` 에 재현 케이스 H(65/65 PASS) · `verify_v130_pin.py`·실서버 스모크 스크립트 버전 기대값 v1.3.1 · `sw.js CACHE_NAME = my-council-app-v1.3.1` · `firebase/firestore.rules` 규칙 내용은 v1.3.0 그대로
 **v1.3.0 추가: 초간단 승인번호 입장 — 받는 분은 `④ 설정` 맨 위 `🔑 승인번호로 시작하기` 카드에서 `[내 이름] + [승인번호 6자리]`만 넣고 `[시작하기]` → Firebase 익명 로그인(`signInAnonymously`) 뒤 `organizations/{orgId}/invites/{pin}` 확인 → `members/{uid}` 즉시 생성(`displayName · role · roleLabel · roleName · presetKey · canAudit · maskSensitive · inviteCode · joinedVia:'pin' · status:'active'`) → **승인 대기 없이 바로 그 직위로 업무 시작**(이메일·비밀번호 없음, 이후 세션 자동 복원) · 회장님은 맨 위 `📨 초대장 만들기` 한 카드(직위 칩/직접 입력 + 권한 4종 자동 선택 + 랜덤 숫자 6자리 승인번호 생성 → `invites/{pin}` 저장 → 카톡 붙여넣기용 초대장 문구 생성·복사 · 활성 목록 `[📋 복사] [취소]` · `admin`/`승인대기` 이름 차단) · **없는 직위 이름을 직접 입력하면 `settings.rolePresets`에 자동 추가 + `organizations/{orgId}.rolePresets` 즉시 동기화 + 초대 칩·⑤ 팀원 역할 관리·역할 미리보기에 바로 노출** · `firebaseConfig`·3단계 가이드·규칙 복사·이메일/Google 로그인·직위 관리·팀원 관리·역할 미리보기는 `⚙️ 고급 설정 (회장님·개발자용)` `<details>` 기본 접힘 안으로 정리 · `firebase/firestore.rules` v1.3.0(숫자 6자리 `^[0-9]{6}$` + 기존 `^[A-Z0-9]{4,12}$` 허용, role 등급·admin 금지·displayName·초대 문서 정확 일치 유지)**
@@ -28,7 +29,7 @@ work/my-council-app/
                              + v1.2.2 자동완성(-webkit-autofill) 다크/라이트 가독성·입력칸 email/password 테마 스타일·모바일 초대 링크 슬림
                              + v1.2.1 원클릭 초대 링크(`#cfg=` base64url 자동 적용·자동 연결·손상 링크 처리)
                              + v1.2.0 A4 6줄·회비/학년도 롤오버·연간 배분·특별예산·주요 행사 6종·CSV·통장 대조·K-YOULIFE·AI 추천글·5개 역할)
-  sw.js                      서비스워커 (앱 셸 오프라인 캐시: my-council-app-v1.3.2 · message SKIP_WAITING · activate 는 my-council-app-* 캐시만 정리)
+  sw.js                      서비스워커 (앱 셸 오프라인 캐시: my-council-app-v1.3.3 · message SKIP_WAITING · activate 는 my-council-app-* 캐시만 정리)
   manifest.webmanifest       PWA 설치 정보 (standalone, 아이콘 192/512/SVG)
   icons/icon-192.png, icon-512.png, icon.svg
   presets/
@@ -48,7 +49,10 @@ work/my-council-app/
                              손상 링크 크래시 0·이미 로그인 안전 처리·390/1280 넘침 0·콘솔/페이지 오류 0)
   verify_v122_autofill.py    v1.2.2 자동완성 가독성·초대 링크 슬림 검증 (36개 항목: 다크/라이트 입력칸·
                              플레이스홀더·autofill CSS 규칙·WCAG 대비·390px 링크 칸 48px·전체 링크 복사·넘침 0·오류 0)
-  verify_v130_pin.py         v1.3.2 초간단 승인번호 입장·초대장 만들기 + 핫픽스 + 읽기 전용 권한 배지·👥 팀원 관리 검증 (88개 항목:
+  verify_v133_shortlink.py   v1.3.3 1줄 짧은 초대 링크 검증 (38개 항목: is.gd JSON API 실제 호출·CORS 실측·301 Location #cfg= 보존·
+                             브라우저 fetch/이동 해시 유지·5줄 초슬림 문구·invites/{pin}.shortUrl 규칙 호환·재복사 재호출 0·
+                             실패/잘못된 응답/오프라인 폴백+안내 1줄·캐시·loadInvites 수화·update({shortUrl})·390px 다크 넘침 0·오류 0)
+  verify_v130_pin.py         v1.3.0 승인번호 입장·초대장 만들기 + v1.3.1 핫픽스 + v1.3.2 읽기 전용 권한 배지·👥 팀원 관리 회귀 검증 (88개 항목:
                              이름+6자리 승인번호 카드·숫자만 입력·미연결/형식 안내·회장 초대장 카드·6자리 번호 생성·
                              카톡 문구 복사·취소·없는 직위 자동 추가+org.rolePresets 동기화·#cfg 승인번호 링크→익명 로그인→
                              members/{uid}(joinedVia:'pin')→즉시 업무 시작·세션 자동 복원·대의원/교수님 등급·
@@ -67,6 +71,38 @@ work/my-council-app/
   LICENSE                    MIT License (© 2026 최우영)
   .nojekyll                  GitHub Pages 그대로 서빙용
 ```
+
+## 1.00d v1.3.3 — 1줄 짧은 초대 링크 (is.gd · CORS 실측 · 실패 시 긴 링크 자동 폴백)
+
+- **요청**(우영님 2026-12-30): “링크는 최소한으로 줄이고 깔끔하면 좋겠다.” · “QR 코드 없이 `짧은 단축 링크 (1줄 깔끔!)`만” — 인쇄할 때는 QR 코드가 좋지만 손가락이 가는 곳이 없어 QR 없이 **1줄 링크만** 쓰기로 정했다.
+- **실측으로 고른 무료 단축 서비스 — is.gd JSON API**
+  | 후보 | 생성 응답 CORS 헤더 | 301 `Location` 의 `#cfg=` 해시 | 결론 |
+  |---|---|---|---|
+  | `https://is.gd/create.php?format=json&url=…` | **`Access-Control-Allow-Origin: *`** | 원래 링크 전체(해시 포함) 그대로 | **채택** |
+  | `https://is.gd/create.php?format=simple&url=…` | 없음(브라우저 fetch 차단) | 유지 | 미사용 |
+  | `https://tinyurl.com/api-create.php?url=…` | `https://tinyurl.com` 만 허용(교차 출처 차단) | 유지 | 미사용 |
+  | `https://da.gd/shorten?url=…` · `https://spoo.me/` · `https://clck.ru/--?url=…` | `*`(참고 후보) | 유지 | 예비 후보(미채택) |
+  - 브라우저에서 실제 `fetch` 로 확인: GitHub Pages 출처(`https://sajo2210-star.github.io`) → is.gd JSON 응답 `{ "shorturl": "https://is.gd/xxxxxx" }` 정상 수신(`res.type='cors'`) · 단축 링크로 이동하면 최종 주소에 `?join=demo-team&code=482910#cfg=<base64url>` 해시가 그대로 도착 → 앱의 기존 초대 진입(`applyInviteFromLocation`)·승인번호 자동 채움이 100% 그대로 동작한다.
+  - `#cfg=` 는 원래도 서버로 전송되지 않는 URL 조각이라 단축 서비스에는 해시가 포함된 **전체 긴 링크**를 넘기고, 단축 서비스의 `Location` 헤더가 해시까지 보존한다(실측 확인).
+- **카톡 초대장 문구 초슬림 (성공 시 정확히 5줄)**
+  ```
+  [로컬크리에이터학생회] 초대장
+  직위: 회장비서
+  승인번호: 482910
+  링크: https://is.gd/xxxxxx
+  (링크 누르고 이름+번호만 입력하면 끝!)
+  ```
+- **실패·오프라인 폴백**: 단축 서비스 오류 · 잘못된 응답 · 오프라인(`navigator.onLine === false`) · 6초 타임아웃(`AbortController`) → 기존 긴 링크(`?join=…&code=…#cfg=…`)로 자동 대체한 같은 5줄 문구 + 초대장 카드 아래 작은 안내 1줄 **`단축 링크 연결이 잠시 안 돼 기본 링크로 만들었어요.`**(`#pinShortNote`). 초대 생성·복사는 그대로 정상 동작.
+- **캐시·재사용 (다시 호출하지 않음)**
+  - `invites/{pin}.shortUrl` 문서 필드(생성 시 함께 저장 · `firestore.rules` `inviteValid()` 는 `code/role/presetKey/roleLabel/active` 만 검증하고 추가 필드를 막지 않아 **규칙 수정 없음**) · 목록에서 처음 단축할 때만 `inviteStore().update(orgId, pin, { shortUrl })` 1회(실패해도 로컬 캐시로 계속).
+  - `c.shortLinks[pin]` (localStorage 저장 · 새로고침 유지 · `loadInvites` 때 문서 `shortUrl` 로 수화) · `ui.lastPinInvite.shortUrl`.
+  - 방금 만든 초대장 카드 `[📋 초대장 복사]` · 활성 초대장 목록 `[📋 복사]` 모두 저장된 단축 링크를 그대로 재사용(서비스 재호출 0). 활성 목록에는 `🔗 https://is.gd/…` 1줄 표시.
+  - 만드는 동안 버튼은 `⏳ 짧은 링크 만드는 중…`(disabled) 로 잠금.
+- **노출(검증용)**: `Council.collab.shortenInviteUrl` · `isValidShortUrl` · `inviteShortLinkOf` · `cacheInviteShortLink` · `ensureInviteShortUrl` · `setShortLinker(fn)`(테스트 훅) · `SHORTLINK_SERVICE`.
+- **버전**: `APP_VERSION v1.3.3` · `index.html` 푸터 v1.3.3 · `sw.js CACHE_NAME = my-council-app-v1.3.3` · `styles.css` `.pin-short-line`·`.pin-short-note` 추가 · `firebase/firestore.rules` 변경 없음(v1.3.0 그대로).
+- **검증**: `verify_v133_shortlink.py` **38/38 PASS** — A 정적 검사(버전·is.gd JSON·mode:'cors'·6초 타임아웃·5줄 문구 템플릿·폴백 안내·규칙 호환) · B 실제 is.gd 호출(JSON shorturl·ACAO `*`·`format=simple`/tinyurl 미사용 근거·301 Location == 긴 링크 전체·`#cfg=` 디코드 == firebaseConfig 7키) + 브라우저 CORS fetch·단축 링크 이동 후 해시 유지 · C 회장 초대장 만들기(버튼 잠금 → 5줄 문구·호출 1회·`invites/{pin}.shortUrl` 저장·캐시·목록 1줄·재복사 재호출 0·390/1280 넘침 0) · D 실패/잘못된 응답/오프라인 폴백 + 안내 1줄 · E 새로고침 캐시 유지·`loadInvites` 수화·목록 첫 복사만 호출+`update({shortUrl})`·두 번째 복사 재호출 0 · F 긴 링크 진입 그대로 동작 · G 콘솔/페이지 오류 0.
+  회귀: `verify_v130_pin.py` 88/88 · `verify_v124_role_invite.py` 53/53 · `verify_v123_refresh.py` 50/50 · `verify_v110_collab.py` 101/101 · `verify_v100.py` 115/115 PASS · 실서버 스모크 `work/verify_council_live_smoke.py` PASS(신규 L65~L69: 실서버 초대장 5줄·shortUrl 저장·실제 is.gd 호출·301 Location 일치).
+- **산출물**: `tool-results/pwa_council_v133_short_invite_390_dark.png`(390px 다크: 방금 만든 초대장 5줄 + `🔗 https://is.gd/…` 목록 1줄) · `tool-results/pwa_council_v133_short_results.json` · `tool-results/pwa_council_v133_live_390_dark.png` · `tool-results/pwa_council_v133_live_short_invite_390_dark.png` · `tool-results/pwa_council_v133_live_results.json`.
 
 ## 1.00c v1.3.2 — 읽기 전용(viewer) 🔴 권한 오류 배지 수정 · 👥 팀원 관리 (직책+권한 한 번에 변경)
 
@@ -325,11 +361,15 @@ cd work && ./pw my-council-app/verify_v123_refresh.py
 # firestore.rules invites/멤버 생성 규칙·390/1280 넘침 0·콘솔/페이지 오류 0)
 cd work && ./pw my-council-app/verify_v124_role_invite.py
 
-# v1.3.2 검증 (v1.3.0·v1.3.1 전체 + V: 회장비서(viewer) members 목록 구독 0·🟢 실시간 동기화 중 유지·권한 오류 방어·
+# v1.3.3 검증 (1줄 짧은 초대 링크: is.gd JSON API 실제 호출·CORS 실측·301 Location #cfg= 보존·5줄 초슬림 문구·
+# invites/{pin}.shortUrl 규칙 호환·재복사 재호출 0·실패/오프라인 폴백+안내 1줄·캐시·loadInvites 수화·390px 다크 넘침 0·오류 0)
+cd work && ./pw my-council-app/verify_v133_shortlink.py
+
+# v1.3.0 회귀 검증 (v1.3.0·v1.3.1 전체 + V: 회장비서(viewer) members 목록 구독 0·🟢 실시간 동기화 중 유지·권한 오류 방어·
 # 👥 팀원 관리 카드 상단 노출·직책+권한 한 번에 변경(updateDoc) payload·새 직책 자동 추가·회장 본인 강등 차단·실시간 반영·넘침 0·오류 0)
 cd work && ./pw my-council-app/verify_v130_pin.py
 
-# v1.3.2 실서버 스모크 (GitHub Pages 배포 후 · 모의 SDK 로 회장비서 온라인 유지·팀원 관리 updateDoc 까지 확인)
+# v1.3.3 실서버 스모크 (GitHub Pages 배포 후 · v1.3.2 회귀 + L65~L69 1줄 짧은 초대 링크·실제 is.gd 호출까지 확인)
 cd work && ./pw verify_council_live_smoke.py
 ```
 
@@ -364,12 +404,16 @@ cd work && ./pw verify_council_live_smoke.py
 - `pwa_council_v132_team_manage_390_dark.png` — v1.3.2 390px 다크: 회장 화면 ④ 설정 `📨 초대장 만들기` 바로 아래 **`👥 팀원 관리` 카드**(이름·직책 배지·직책 입력·권한 5종·`변경` 버튼)
 - `pwa_council_v132_pin_join_390_dark.png` · `pwa_council_v132_pin_invite_390_dark.png` · `pwa_council_v132_admin_invite_390_dark.png` · `pwa_council_v132_pin_results.json` (v1.3.2 항목 88개 PASS/FAIL)
 - `pwa_council_v132_live_390_dark.png` · `pwa_council_v132_live_team_manage_390_dark.png` · `pwa_council_v132_live_results.json` (v1.3.2 실서버 스모크)
+- `pwa_council_v133_short_invite_390_dark.png` — v1.3.3 390px 다크: 회장 `📨 초대장 만들기` 방금 만든 초대장 **5줄 초슬림 문구(링크: https://is.gd/…)** + 활성 초대장 목록 **`🔗 https://is.gd/…` 1줄** (v1.3.3 대표 화면)
+- `pwa_council_v133_short_results.json` (v1.3.3 항목 38개 PASS/FAIL + is.gd 실측 기록)
+- `pwa_council_v133_live_390_dark.png` · `pwa_council_v133_live_short_invite_390_dark.png` · `pwa_council_v133_live_results.json` (v1.3.3 실서버 스모크)
 
 ## 7. 데이터·개인정보
 
 - 로컬 모드: 모든 자료는 브라우저 `localStorage`(`council_app_v1_state`)에만 저장 — 서버·외부 API 없음.
 - 팀 공유 모드: `firebaseConfig`(공개용 웹 설정)는 이 기기 `localStorage` 에만 저장하고 저장소에는 넣지 않는다.
 - 초대 링크(v1.2.1): `firebaseConfig`는 URL 조각 `#cfg=`(base64url JSON)로만 전달되어 서버·Referrer 로그에 남지 않는다. 받은 기기는 링크를 적용한 뒤 바로 `history.replaceState`로 주소창에서 제거한다. 링크 공유 범위는 회장이 링크를 보내는 팀원 초대 범위와 같다.
+- **초대 링크 단축(v1.3.3)**: 회장이 초대장을 만들 때만 긴 초대 링크(`?join=…&code=…#cfg=…`)가 무료 단축 서비스 **is.gd**(`is.gd/create.php?format=json&url=…`)로 전송되어 `https://is.gd/xxxxxx` 짧은 주소가 만들어지고, is.gd 에 그 대상 주소(공개용 firebaseConfig·팀 ID·승인번호 포함)가 저장된다. 받는 사람이 단축 링크를 열면 is.gd 를 거쳐 앱으로 이동하며 `#cfg=` 해시는 브라우저가 그대로 유지한다. 단축 서비스가 응답하지 않으면 is.gd 를 거치지 않는 **기본 긴 링크**로 자동 대체된다. 받는 사람 기기는 `#cfg=` 를 적용한 직후 `history.replaceState` 로 주소창에서 제거한다(기존과 동일).
 - **Gemini API 키(BYO)**: 이 기기 `localStorage`(`council_app_v1_gemini_key`)에만 저장 · 상태/백업 JSON/팀 동기화에 포함되지 않음 · 하드코딩 없음 · Gemini 호출 때만 Google API로 전달.
 - 2026 예시 데이터는 비식별 요약(실명·연락처·계좌 없음, 금액·날짜·번호만 실제 값).
 - 내보내기: `council_internal_YYYY-MM-DD.json` / `council_masked_YYYY-MM-DD.json` / `council_ledger_YYYY-MM-DD.csv` / `council_ledger_masked_YYYY-MM-DD.csv` / `council_budget_YYYY-MM-DD.csv` / `council_yearend_2026-2027_YYYY-MM-DD.json`.

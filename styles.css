@@ -435,3 +435,7 @@ html[data-theme="dark"] .card.hero-card{background:linear-gradient(180deg,color-
   .hero-field input#pinJoinCode{font-size:20px;letter-spacing:4px}
 }
 @media print{ .card.hero-card{display:none !important} }
+/* ===== v1.3.3 1줄 짧은 초대 링크 (is.gd JSON API · CORS 실측 · 실패 시 긴 링크 폴백) ===== */
+.pin-short-line{margin-top:4px;line-height:1.35;overflow-wrap:anywhere}
+.pin-short-line .pin-short-url{color:var(--accent);font-weight:700}
+.pin-short-note{margin-top:4px;line-height:1.45;overflow-wrap:anywhere}
