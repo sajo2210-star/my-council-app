@@ -1,9 +1,10 @@
-# 학생회 자동화 v1.2.1 — 정적 PWA (학생회 사업·예산·감사 관리 + Firebase 팀 공유)
+# 학생회 자동화 v1.2.2 — 정적 PWA (학생회 사업·예산·감사 관리 + Firebase 팀 공유)
 
 > 정본 근거: `work/student_council_ocr/student_council_automation_blueprint.md`, `work/student_council_ocr/student_council_rules_and_forms.md`
 > 미라클(`@choiuyeong340`)과 의논한 실무 포인트(실수 3가지·아이디어 5가지·2026 사업 3건 역검증)를 규정·K-YOULIFE 필드와 합쳐 넣었다.
 
 **유지비 0원 · 서버 없음 · 로컬 저장(localStorage) 기본 · 규칙팩 JSON 분리 · 오프라인 동작**
+**v1.2.2 수정: 다크모드 자동완성(`-webkit-autofill`) 글자 가독성 — iOS Safari·카톡 인앱에서 이메일·비밀번호 칸이 흰 배경 + 연회색 글자로 보이던 문제 해결 (`input[type=email]`·`input[type=password]` 테마 스타일 포함 · 다크: `var(--bg-input)` inset + `#f8fafc !important` + `color-scheme:dark`, 라이트: `#0f172a !important` + `color-scheme:light` · 플레이스홀더 `--placeholder` WCAG 대비) · `③ 팀원 초대` 링크 칸을 모바일에서도 한 줄 초슬림(48px · 가로 스크롤)으로 정리하고 [📋 초대 링크 복사]를 primary 버튼으로 바로 아래 배치 (복사되는 URL은 `?join=…&code=…#cfg=…` 원본 전체 그대로)**
 **v1.2.1 추가: 원클릭 자동 연결 초대 링크 — `?join=<orgId>&code=<inviteCode>#cfg=<base64url(JSON)>` (현재 기기의 firebaseConfig 7개 키를 URL 해시로만 전달 · 서버/Referrer 로그에 남지 않음 · 저장소 키 하드코딩 0 · 링크 한 번 누르면 설정·팀 ID·초대 코드가 자동 입력되고 Firebase 자동 연결 → 로그인 폼 바로 열림 · 잘못된 링크도 크래시 0 친절 안내 · 이미 로그인된 경우 계정 안내)**
 **v1.2.0 추가: A4 영수증 부착 양식 6줄 + 보조 증빙 2장 나란히(캡션) · 학번별 회비 규칙(`duesByCohort`)·`fiscalYear` 롤오버·`studyYears`·연간 배분 계산기 · 특별예산 편성(`specialBudgets`) · 주요 행사 6종 프리셋(`presetEvents`)+예산 배분표 · 전자장부/예산 배분표 Excel(CSV UTF-8 BOM) 원본/마스킹 · 통장 CSV 자동 대조 · K-YOULIFE 입력 마감 신호등 · 목적 및 취지 AI 추천글(BYO Gemini·템플릿·프롬프트 복사) · 5개 역할 RBAC 프리셋**
 **v1.1.0: 내 Firebase(Spark 무료, Firestore + Auth)만 붙여넣으면 켜지는 100% 범용 BYO 역할별 실시간 팀 공유**
@@ -18,9 +19,10 @@ work/my-council-app/
   styles.css                 초슬림 반응형 스타일 (라이트/다크, A4 인쇄 @media print, 팀 공유 카드, 예산 배분표·K-YOULIFE·AI 박스)
   app.js                     전체 로직 (기한 계산·채번·감사 점검·복사 블록·마스킹·백업·사진 분석
                              + v1.1.0 RBAC·Firebase 동적 로드·실시간 동기화·코멘트·역할 미리보기
+                             + v1.2.2 자동완성(-webkit-autofill) 다크/라이트 가독성·입력칸 email/password 테마 스타일·모바일 초대 링크 슬림
                              + v1.2.1 원클릭 초대 링크(`#cfg=` base64url 자동 적용·자동 연결·손상 링크 처리)
                              + v1.2.0 A4 6줄·회비/학년도 롤오버·연간 배분·특별예산·주요 행사 6종·CSV·통장 대조·K-YOULIFE·AI 추천글·5개 역할)
-  sw.js                      서비스워커 (앱 셸 오프라인 캐시: my-council-app-v1.2.1)
+  sw.js                      서비스워커 (앱 셸 오프라인 캐시: my-council-app-v1.2.2)
   manifest.webmanifest       PWA 설치 정보 (standalone, 아이콘 192/512/SVG)
   icons/icon-192.png, icon-512.png, icon.svg
   presets/
@@ -32,16 +34,27 @@ work/my-council-app/
     SETUP_GUIDE_KO.md                           초보자용 3단계 가이드(정확한 버튼명)
   tools/build_sample.py      예시 데이터·규칙팩 JSON 생성 + 합계 검산 스크립트
   make_icons.py              아이콘 생성 스크립트
-  verify_v100.py             v1.0.0 회귀 전수 검증 (115개 항목, v1.2.1 에서도 115/115 PASS)
-  verify_v110_collab.py      v1.1.0 팀 공유·RBAC 검증 (101개 항목, v1.2.1 에서도 101/101 PASS)
+  verify_v100.py             v1.0.0 회귀 전수 검증 (115개 항목, v1.2.2 에서도 115/115 PASS)
+  verify_v110_collab.py      v1.1.0 팀 공유·RBAC 검증 (101개 항목, v1.2.2 에서도 101/101 PASS)
   verify_v120.py             v1.2.0 검증 (188개 항목: A4 6줄·보조증빙 2장·회비/학년도 롤오버·연간 배분·특별예산·
                              주요 행사 6종·CSV BOM/마스킹·통장 CSV 대조·K-YOULIFE 신호등·목적 및 취지 AI 추천글·5개 역할 RBAC)
   verify_v121_invite.py      v1.2.1 원클릭 초대 링크 검증 (URL 생성·base64url 왕복·자동 적용/자동 연결·
                              손상 링크 크래시 0·이미 로그인 안전 처리·390/1280 넘침 0·콘솔/페이지 오류 0)
+  verify_v122_autofill.py    v1.2.2 자동완성 가독성·초대 링크 슬림 검증 (36개 항목: 다크/라이트 입력칸·
+                             플레이스홀더·autofill CSS 규칙·WCAG 대비·390px 링크 칸 48px·전체 링크 복사·넘침 0·오류 0)
   .nojekyll                  GitHub Pages 그대로 서빙용
 ```
 
-## 1.1 v1.2.1 새 기능 — 원클릭 자동 연결 초대 링크 + 기본 다크모드
+## 1.1 v1.2.2 수정 — 다크모드 자동완성 가독성 + 모바일 초대 링크 슬림
+
+- **원인**: `input[type=email]`·`input[type=password]`가 공통 입력칸 테마 스타일에 빠져 있어 iOS가 흰 배경으로 그리고, 여기에 `-webkit-autofill`(카톡·Safari 자동완성)이 걸리면 흰 배경에 연회색 글자로 렌더링됐다.
+- **입력칸 테마 스타일 확장**: email·password·search·url·tel 타입까지 공통 테마(`background:var(--bg-input)` · `color:var(--text)` · `caret-color:var(--text)`) 적용.
+- **자동완성 규칙**: 다크 `[data-theme="dark"]` → `-webkit-box-shadow:0 0 0 1000px var(--bg-input) inset !important` · `-webkit-text-fill-color:#f8fafc !important` · `caret-color:#f8fafc` · `color-scheme:dark` / 라이트 `[data-theme="light"]` → 밝은 배경 유지 + `#0f172a !important` · `color-scheme:light`. `input:hover/focus/active`·`textarea`·`select`까지 포함.
+- **플레이스홀더 대비**: `--placeholder` 변수(라이트 `#5B6472` / 다크 `#9FB0C7`)로 다크·라이트 모두 WCAG AA(≥ 4.5:1) 이상 — 실측 이메일 칸 글자 15.51:1 · 플레이스홀더 8.48:1(다크) / 17.74:1 · 5.98:1(라이트).
+- **③ 팀원 초대 링크 칸**: `copybox invite-link` — 한 줄 `white-space:nowrap` · 높이 48px · `overflow-x:auto` 가로 스크롤(긴 `#cfg=…` 링크도 화면을 가리지 않음). 텍스트·복사 URL은 원본 전체 그대로(잘라내지 않음).
+- **복사 버튼**: `📋 초대 링크 복사`를 primary 버튼으로 링크 칸 바로 아래(6px 간격)에 배치 — 390px에서는 전체 폭.
+
+## 1.2 v1.2.1 새 기능 — 원클릭 자동 연결 초대 링크 + 기본 다크모드
 
 - **초대 링크 형식**: `https://sajo2210-star.github.io/my-council-app/?join=<orgId>&code=<inviteCode>#cfg=<base64url(JSON)>`
   - `#cfg=`(URL 해시)에 현재 기기의 `firebaseConfig` 7개 키(apiKey·authDomain·projectId·storageBucket·messagingSenderId·appId·measurementId)를 UTF-8 base64url JSON으로 담는다.
@@ -154,7 +167,7 @@ work/my-council-app/
 | 4 | **K-YOULIFE 1클릭 복사** — 전자장부 행·발신문서 4종·사업계획서·승인 요청·공지(3줄+전체) + 작성 가능 시간 칩 | 워크스페이스 각 단계 |
 | 5 | **전자장부 요약** — 수입·지출·잔액 실시간 합계 + 통장 잔액 일치 체크, 기한 미준수 누적 경고 | ③ 감사 · ④ 설정 |
 | 6 | **백업/복원(JSON)** — 내부 원본 vs 공유용 마스킹본, 규칙팩 JSON, 🔒 마스킹 뷰 | ④ 설정 |
-| 7 | **PWA** — manifest, 서비스워커 오프라인 캐시(`my-council-app-v1.2.1`), 아이콘, 하단 버전 `v1.2.1` | 전역 |
+| 7 | **PWA** — manifest, 서비스워커 오프라인 캐시(`my-council-app-v1.2.2`), 아이콘, 하단 버전 `v1.2.2` | 전역 |
 | 8 | **확인·승인 코멘트** — 워크스페이스 하단, 읽기 전용도 의견 작성 가능 (+ v1.2.0 감사 의견 카드) | 워크스페이스 · ③ 감사 |
 
 ## 5. 2026 실제 사업 3건 역검증 결과 (자동 검증이 매번 확인)
@@ -189,6 +202,9 @@ cd work && ./pw my-council-app/verify_v110_collab.py
 # 목적 및 취지 AI 추천글(템플릿 6종·프롬프트·Gemini 키 미입력 안내) · 5개 역할 RBAC · 390/768/1280 넘침 0 · 오류 0)
 # v1.2.1 검증 (원클릭 초대 링크: URL 생성·base64url 왕복·자동 적용/자동 연결·손상 링크·이미 로그인· 넘침 0·오류 0)
 cd work && ./pw my-council-app/verify_v121_invite.py
+
+# v1.2.2 검증 (다크/라이트 자동완성 가독성·WCAG 대비·390px 초대 링크 칸 48px·전체 링크 복사·넘침 0·오류 0)
+cd work && ./pw my-council-app/verify_v122_autofill.py
 ```
 
 검증 산출물 (workspace `tool-results/`):
@@ -200,6 +216,9 @@ cd work && ./pw my-council-app/verify_v121_invite.py
 - `pwa_council_v120_results.json` (188개 항목 PASS/FAIL)
 - `pwa_council_v121_invite_390_dark.png` — 초대 링크로 들어온 새 기기(390px 다크): 초록 배너 + 팀 공유 카드 펼침 + ② 로그인 폼
 - `pwa_council_v121_invite_results.json` (v1.2.1 항목 PASS/FAIL)
+- `pwa_council_v122_login_390_dark.png` — v1.2.2 390px 다크: ② 로그인 입력칸(가독성) + 한 줄 슬림 초대 링크 + primary 복사 버튼
+- `pwa_council_v122_autofill_results.json` (v1.2.2 항목 36개 PASS/FAIL)
+- `pwa_council_v122_live_390_dark.png` · `pwa_council_v122_live_results.json` (실서버 스모크)
 
 ## 7. 데이터·개인정보
 
@@ -218,7 +237,7 @@ cd work && ./pw my-council-app/verify_v121_invite.py
 - 커밋 후 반드시 **`git push origin main` 과 `git push origin main:gh-pages` 를 둘 다** 실행해야 라이브에 반영된다.
 - 라이브: <https://sajo2210-star.github.io/my-council-app/>
 - 아이폰·태블릿: Safari에서 주소 열기 → 공유 → **홈 화면에 추가** (standalone 설치, 오프라인 동작).
-- 실서버 스모크: `work/pw work/verify_council_live_smoke.py` (v1.2.1 기준 · `tool-results/pwa_council_v121_live_*.png/json`).
+- 실서버 스모크: `work/pw work/verify_council_live_smoke.py` (v1.2.2 기준 · `tool-results/pwa_council_v122_live_*.png/json`).
 
 ## 9. 실제 Firebase 프로젝트로 팀 공유를 켜는 순서 (우영님용 요약)
 

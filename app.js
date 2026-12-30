@@ -1,5 +1,6 @@
 /* =====================================================================
-   학생회 자동화 v1.2.1 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   학생회 자동화 v1.2.2 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   v1.2.2: 다크모드 자동완성(-webkit-autofill) 글자 가독성 수정 + 이메일·비밀번호 입력칸 테마 스타일 + 모바일 초대 링크 슬림 정리
    v1.2.1: 원클릭 자동 연결 초대 링크 — ?join=<orgId>&code=<inviteCode>#cfg=<base64url(JSON)>
            (현재 기기의 firebaseConfig 를 URL 해시 #cfg= 로만 전달 · 서버/Referrer 로그에 남지 않음
             · 저장소 소스에는 어떤 키·프로젝트 ID 도 하드코딩하지 않음 · 100% 범용 BYO)
@@ -13,7 +14,7 @@
 (function () {
 'use strict';
 
-const APP_VERSION = 'v1.2.1';
+const APP_VERSION = 'v1.2.2';
 const STORAGE_KEY = 'council_app_v1_state';
 const APP_BASE_URL = 'https://sajo2210-star.github.io/my-council-app/';
 const FIREBASE_SDK_VERSION = '11.6.0';
@@ -2786,8 +2787,8 @@ function collabFoldHTML(){
     h += '<div class="sub">③ 팀원 초대</div>' +
       '<div class="kv"><span>팀 ID</span><b id="collabOrgIdText">' + esc(c.orgId) + '</b></div>' +
       '<div class="kv"><span>초대 코드</span><b id="collabInviteCode">' + esc(c.inviteCode || '연결 후 자동 생성') + '</b></div>' +
-      '<div class="copybox" id="collabInviteLink">' + esc(inviteLink(c.orgId)) + '</div>' +
-      '<div class="row" style="margin-top:4px"><button class="btn sm" id="btnCopyInvite" onclick="App.collabCopyInvite()">📋 초대 링크 복사</button>' +
+      '<div class="copybox invite-link" id="collabInviteLink" tabindex="0" title="옆으로 밀어 전체 링크 보기 — 복사하면 링크 전체가 복사됩니다">' + esc(inviteLink(c.orgId)) + '</div>' +
+      '<div class="row invite-actions"><button class="btn sm primary" id="btnCopyInvite" onclick="App.collabCopyInvite()">📋 초대 링크 복사</button>' +
       '<span class="tiny muted" id="collabInviteGuide">팀원은 <b>링크만 누르면 자동 연결</b> → 이메일·비밀번호 입력 후 가입 → 회장 승인 후 사용합니다.</span></div>';
     h += '<div class="sub">④ 첫 업로드 (로컬 → 클라우드 마이그레이션)</div>' +
       '<div class="row">' +

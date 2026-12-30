@@ -1,6 +1,8 @@
 /* 학생회 자동화 — 초슬림 · 1클릭 · 반응형 스타일 (라이트/다크) */
 :root{
+  color-scheme:light;
   --bg:#F5F6F8; --card:#FFFFFF; --text:#111827; --muted:#6B7280; --line:#E5E7EB;
+  --bg-input:#FFFFFF; --placeholder:#5B6472;
   --accent:#2563EB; --accent-weak:#EAF1FF; --accent-text:#1D4ED8;
   --green:#15803D; --green-bg:#DCFCE7; --amber:#B45309; --amber-bg:#FEF3C7;
   --red:#B91C1C; --red-bg:#FEE2E2; --gray-bg:#F3F4F6; --blue-bg:#DBEAFE;
@@ -8,7 +10,9 @@
   --top-h:88px; --tabs-h:58px;
 }
 html[data-theme="dark"]{
+  color-scheme:dark;
   --bg:#0B1220; --card:#151F33; --text:#E5EAF3; --muted:#94A3B8; --line:#243248;
+  --bg-input:#0B1220; --placeholder:#9FB0C7;
   --accent:#60A5FA; --accent-weak:#1B2A47; --accent-text:#93C5FD;
   --green:#4ADE80; --green-bg:#0F2E1D; --amber:#FBBF24; --amber-bg:#3A2A08;
   --red:#F87171; --red-bg:#3B1414; --gray-bg:#1E293B; --blue-bg:#172554;
@@ -69,10 +73,40 @@ html[data-theme="dark"] .btn.primary{color:#0B1220}
 .btn.block{width:100%;padding:10px}
 .btn.round{border-radius:999px}
 
-input[type=text],input[type=date],input[type=number],input[type=time],select,textarea{
-  width:100%;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:6px 8px;font-size:14px;outline:none;min-width:0}
+input[type=text],input[type=date],input[type=number],input[type=time],input[type=email],input[type=password],input[type=search],input[type=url],input[type=tel],select,textarea{
+  width:100%;background:var(--bg-input);color:var(--text);caret-color:var(--text);border:1px solid var(--line);border-radius:9px;padding:6px 8px;font-size:14px;outline:none;min-width:0}
+input::placeholder,textarea::placeholder{color:var(--placeholder);opacity:1}
 input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-weak)}
 textarea{resize:vertical;min-height:54px}
+/* ===== v1.2.2 자동완성(-webkit-autofill) 가독성 — iOS Safari/카톡 인앱의 흰 배경+연회색 글자 문제 해결 ===== */
+html[data-theme="dark"] input:-webkit-autofill,
+html[data-theme="dark"] input:-webkit-autofill:hover,
+html[data-theme="dark"] input:-webkit-autofill:focus,
+html[data-theme="dark"] input:-webkit-autofill:active,
+html[data-theme="dark"] textarea:-webkit-autofill,
+html[data-theme="dark"] select:-webkit-autofill{
+  -webkit-box-shadow:0 0 0 1000px var(--bg-input) inset !important;
+  box-shadow:0 0 0 1000px var(--bg-input) inset !important;
+  -webkit-text-fill-color:#f8fafc !important;
+  color:#f8fafc !important;
+  caret-color:#f8fafc !important;
+  color-scheme:dark;
+  transition:background-color 999999s ease-in-out 0s;
+}
+html[data-theme="light"] input:-webkit-autofill,
+html[data-theme="light"] input:-webkit-autofill:hover,
+html[data-theme="light"] input:-webkit-autofill:focus,
+html[data-theme="light"] input:-webkit-autofill:active,
+html[data-theme="light"] textarea:-webkit-autofill,
+html[data-theme="light"] select:-webkit-autofill{
+  -webkit-box-shadow:0 0 0 1000px var(--bg-input) inset !important;
+  box-shadow:0 0 0 1000px var(--bg-input) inset !important;
+  -webkit-text-fill-color:#0f172a !important;
+  color:#0f172a !important;
+  caret-color:#0f172a !important;
+  color-scheme:light;
+  transition:background-color 999999s ease-in-out 0s;
+}
 label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);flex:1;min-width:110px}
 label.f>span{font-weight:600}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -238,6 +272,13 @@ ol.collab-steps{margin:0;padding-left:0;list-style:none;display:flex;flex-direct
 .audit-list{display:flex;flex-direction:column;gap:2px;word-break:break-word}
 input:disabled,select:disabled,textarea:disabled{opacity:.62;cursor:not-allowed}
 #collabConfigInput{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+/* ===== v1.2.2 ③ 팀원 초대 링크 — 모바일에서도 한 줄 초슬림(가로 스크롤 · 복사는 원본 전체) ===== */
+.copybox.invite-link{display:block;white-space:nowrap;word-break:normal;max-height:none;height:48px;line-height:30px;
+  padding:8px 10px;overflow-x:auto;overflow-y:hidden;min-width:0;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scrollbar-width:thin}
+.copybox.invite-link:focus{outline:none;border-color:var(--accent)}
+.invite-actions{align-items:center;gap:8px;margin-top:6px}
+.invite-actions .btn{min-height:34px;flex-shrink:0}
+@media (max-width:420px){.invite-actions .btn{flex:1 1 100%}}
 
 /* ===== v1.2.0 보조 증빙 2슬롯 · 학번별 회비 · CSV · 통장 대조 ===== */
 .photo-slots{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 6px}
