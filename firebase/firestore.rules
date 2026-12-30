@@ -1,12 +1,21 @@
 rules_version = '2';
 
-// 학생회 자동화 v1.1.0 — Firestore 보안 규칙 (역할별 RBAC)
+// 학생회 자동화 v1.2.0 — Firestore 보안 규칙 (5개 역할 RBAC 프리셋)
 // ④ 설정 → 팀 공유(Firebase) → "Firestore 규칙 복사" 버튼으로 복사해
 // Firebase 콘솔 → Firestore Database → 규칙 탭에 붙여넣고 [게시]하세요.
 //
+// 확정 5개 역할 (회장이 팀원 역할 관리에서 언제든지 변경):
+//   president        회장      — 모든 권한 (편집·삭제·규칙팩·팀원 역할 변경·백업·감사·의견)
+//   treasurer        총무부장  — 수입·지출 입력·출력·수정, 영수증 업로드, 할 일 완료, 의견 (삭제·규칙팩·역할 변경 불가)
+//   vice_president   부회장    — 열람 + 의견 (수정·삭제 불가)
+//   professor        교수님    — 열람 + 의견 (수정·삭제 불가, 앱에서 민감정보 자동 마스킹)
+//   delegate         대의원    — 열람 + 의견 + 감사 판정 (장부·행사·영수증 수정·삭제 불가)
+//   pending          승인 대기 — 아무 자료도 읽지 못함
+// 하위 호환 별칭: admin→president, editor→treasurer, viewer→professor
+//
 // 구조
 //   organizations/{orgId}                      팀 문서 (createdBy, name, inviteCode)
-//   organizations/{orgId}/members/{uid}        { role: admin|editor|viewer|pending, roleName, email }
+//   organizations/{orgId}/members/{uid}        { role, roleName, email }
 //   organizations/{orgId}/events/{id}          행사
 //   organizations/{orgId}/docs/{id}            기획안·예산안·결산안·결과보고서
 //   organizations/{orgId}/receipts/{id}        영수증
@@ -14,9 +23,9 @@ rules_version = '2';
 //   organizations/{orgId}/audits/{id}          감사 일정
 //   organizations/{orgId}/org/{id}             조직도·연락처
 //   organizations/{orgId}/todos/{id}           수동 할 일
-//   organizations/{orgId}/comments/{id}        확인·승인 코멘트 (viewer 도 작성 가능)
-//   organizations/{orgId}/rulepack/current     규칙팩 (관리자만 수정)
-//   organizations/{orgId}/meta/settings        통장 잔액·할 일 완료 기록
+//   organizations/{orgId}/comments/{id}        확인·승인·감사 코멘트 (모든 승인 팀원 작성 가능)
+//   organizations/{orgId}/rulepack/current     규칙팩 (회장만 수정)
+//   organizations/{orgId}/meta/settings        통장 잔액·할 일 완료 기록·예산 배분
 //   organizations/{orgId}/auditLogs/{id}       감사 로그 (수정·삭제 불가)
 
 service cloud.firestore {
@@ -33,17 +42,27 @@ service cloud.firestore {
         : get(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data.role;
     }
 
-    // 승인된 팀원만 읽기 가능 (pending 은 아무 자료도 읽지 못함)
+    // v1.1.0 하위 호환 별칭 매핑 (admin→president, editor→treasurer, viewer→professor)
+    function canonRole(r) {
+      return r == 'admin' ? 'president' : r == 'editor' ? 'treasurer' : r == 'viewer' ? 'professor' : r;
+    }
+
+    // 승인된 5개 역할만 읽기 가능 (pending 은 아무 자료도 읽지 못함)
     function canRead(orgId) {
-      return roleOf(orgId) in ['admin', 'editor', 'viewer'];
+      return canonRole(roleOf(orgId)) in ['president', 'treasurer', 'vice_president', 'professor', 'delegate']
+        || roleOf(orgId) in ['admin', 'editor', 'viewer'];
     }
-    // 편집자·관리자만 쓰기 가능
+    // 쓰기(입력·수정): 회장·총무부장만
     function canEdit(orgId) {
-      return roleOf(orgId) in ['admin', 'editor'];
+      return canonRole(roleOf(orgId)) in ['president', 'treasurer'];
     }
-    // 관리자(회장)만: 삭제·역할 변경·규칙팩·백업
+    // 회장만: 삭제·팀원 역할 변경·규칙팩·백업
     function isAdmin(orgId) {
-      return roleOf(orgId) == 'admin';
+      return canonRole(roleOf(orgId)) == 'president';
+    }
+    // 감사 판정·지적: 회장·총무부장·대의원
+    function canAudit(orgId) {
+      return canonRole(roleOf(orgId)) in ['president', 'treasurer', 'delegate'];
     }
 
     match /organizations/{orgId} {
@@ -54,34 +73,34 @@ service cloud.firestore {
       allow update: if isAdmin(orgId) && request.resource.data.createdBy == resource.data.createdBy;
       allow delete: if false;
 
-      // ── 팀원 (uid 별 역할) ──────────────────────────────────────
+      // ── 팀원 (uid 별 역할: 5개 역할 + pending, 회장이 언제든지 변경) ──
       match /members/{uid} {
-        allow read: if signedIn() && (request.auth.uid == uid || isAdmin(orgId));
-        // 본인 문서 생성: 팀을 만든 사람은 admin, 나머지는 초대 코드가 맞을 때만 pending
+        allow read: if signedIn() && (request.auth.uid == uid || isAdmin(orgId) || canAudit(orgId));
+        // 본인 문서 생성: 팀을 만든 사람은 president(또는 기존 admin), 나머지는 초대 코드가 맞을 때만 pending
         allow create: if signedIn() && request.auth.uid == uid && (
-          (request.resource.data.role == 'admin' &&
+          ((request.resource.data.role == 'president' || request.resource.data.role == 'admin') &&
             get(/databases/$(database)/documents/organizations/$(orgId)).data.createdBy == request.auth.uid) ||
           (request.resource.data.role == 'pending' &&
             request.resource.data.inviteCode == get(/databases/$(database)/documents/organizations/$(orgId)).data.inviteCode)
         );
-        // 역할 승인·변경·삭제는 관리자만
+        // 역할 승인·변경·삭제는 회장만 (president/treasurer/vice_president/professor/delegate/pending)
         allow update: if isAdmin(orgId);
         allow delete: if isAdmin(orgId) && uid != request.auth.uid;
       }
 
-      // ── 규칙팩: 읽기는 팀원, 수정은 관리자만 ─────────────────────
+      // ── 규칙팩: 읽기는 팀원, 수정은 회장만 ─────────────────────
       match /rulepack/{docId} {
         allow read: if canRead(orgId);
         allow write: if isAdmin(orgId);
       }
 
-      // ── 공용 설정 (통장 잔액·할 일 완료 기록) ───────────────────
+      // ── 공용 설정 (통장 잔액·할 일 완료 기록·예산 배분) ─────────
       match /meta/{docId} {
         allow read: if canRead(orgId);
         allow write: if canEdit(orgId);
       }
 
-      // ── 행사·문서·영수증·장부·감사·조직도·할 일 ──────────────────
+      // ── 행사·문서·영수증·장부·조직도·할 일 ──────────────────────
       match /events/{id} {
         allow read: if canRead(orgId);
         allow create, update: if canEdit(orgId);
@@ -104,7 +123,9 @@ service cloud.firestore {
       }
       match /audits/{id} {
         allow read: if canRead(orgId);
-        allow create, update: if canEdit(orgId);
+        allow create: if canEdit(orgId);
+        // 감사 판정 입력은 회장·총무부장·대의원
+        allow update: if canEdit(orgId) || canAudit(orgId);
         allow delete: if isAdmin(orgId);
       }
       match /org/{id} {
@@ -118,7 +139,7 @@ service cloud.firestore {
         allow delete: if isAdmin(orgId);
       }
 
-      // ── 확인·승인 코멘트: 읽기 전용(viewer)도 본인 이름으로 남길 수 있음
+      // ── 확인·승인·감사 코멘트: 승인된 팀원(교수님·부회장·대의원 포함) 누구나 본인 이름으로 작성
       match /comments/{id} {
         allow read: if canRead(orgId);
         allow create: if canRead(orgId) && request.resource.data.authorUid == request.auth.uid;
@@ -129,7 +150,7 @@ service cloud.firestore {
       // ── 감사 로그: 추가만 가능, 수정·삭제 불가 ───────────────────
       match /auditLogs/{id} {
         allow read: if canRead(orgId);
-        allow create: if canEdit(orgId) && request.resource.data.uid == request.auth.uid;
+        allow create: if (canEdit(orgId) || canAudit(orgId)) && request.resource.data.uid == request.auth.uid;
         allow update, delete: if false;
       }
     }

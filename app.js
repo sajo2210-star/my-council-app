@@ -1,5 +1,7 @@
 /* =====================================================================
-   학생회 자동화 v1.1.0 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   학생회 자동화 v1.2.0 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   v1.2.0: A4 영수증 부착 양식 6줄 + 보조 증빙 2장 나란히(캡션) · 학번별 회비 규칙
+           (duesByCohort) · 전자장부 Excel(CSV) 원본/마스킹 · 통장 CSV 자동 대조
    v1.1.0: Firebase(Spark 무료 · Firestore + Auth) 기반 범용 BYO 역할별 실시간 팀 공유
            (admin/editor/viewer + 승인 대기, 보안 규칙 내장, 로컬 전용 모드 100% 유지)
    정본 근거: 작업공간 work/student_council_ocr/student_council_automation_blueprint.md
@@ -8,7 +10,7 @@
 (function () {
 'use strict';
 
-const APP_VERSION = 'v1.1.0';
+const APP_VERSION = 'v1.2.0';
 const STORAGE_KEY = 'council_app_v1_state';
 const APP_BASE_URL = 'https://sajo2210-star.github.io/my-council-app/';
 const FIREBASE_SDK_VERSION = '11.6.0';
@@ -17,13 +19,22 @@ const PHOTO_QUALITY = 0.75;
 const COLLAB_RULES = {
   firestore: `rules_version = '2';
 
-// 학생회 자동화 v1.1.0 — Firestore 보안 규칙 (역할별 RBAC)
+// 학생회 자동화 v1.2.0 — Firestore 보안 규칙 (5개 역할 RBAC 프리셋)
 // ④ 설정 → 팀 공유(Firebase) → "Firestore 규칙 복사" 버튼으로 복사해
 // Firebase 콘솔 → Firestore Database → 규칙 탭에 붙여넣고 [게시]하세요.
 //
+// 확정 5개 역할 (회장이 팀원 역할 관리에서 언제든지 변경):
+//   president        회장      — 모든 권한 (편집·삭제·규칙팩·팀원 역할 변경·백업·감사·의견)
+//   treasurer        총무부장  — 수입·지출 입력·출력·수정, 영수증 업로드, 할 일 완료, 의견 (삭제·규칙팩·역할 변경 불가)
+//   vice_president   부회장    — 열람 + 의견 (수정·삭제 불가)
+//   professor        교수님    — 열람 + 의견 (수정·삭제 불가, 앱에서 민감정보 자동 마스킹)
+//   delegate         대의원    — 열람 + 의견 + 감사 판정 (장부·행사·영수증 수정·삭제 불가)
+//   pending          승인 대기 — 아무 자료도 읽지 못함
+// 하위 호환 별칭: admin→president, editor→treasurer, viewer→professor
+//
 // 구조
 //   organizations/{orgId}                      팀 문서 (createdBy, name, inviteCode)
-//   organizations/{orgId}/members/{uid}        { role: admin|editor|viewer|pending, roleName, email }
+//   organizations/{orgId}/members/{uid}        { role, roleName, email }
 //   organizations/{orgId}/events/{id}          행사
 //   organizations/{orgId}/docs/{id}            기획안·예산안·결산안·결과보고서
 //   organizations/{orgId}/receipts/{id}        영수증
@@ -31,9 +42,9 @@ const COLLAB_RULES = {
 //   organizations/{orgId}/audits/{id}          감사 일정
 //   organizations/{orgId}/org/{id}             조직도·연락처
 //   organizations/{orgId}/todos/{id}           수동 할 일
-//   organizations/{orgId}/comments/{id}        확인·승인 코멘트 (viewer 도 작성 가능)
-//   organizations/{orgId}/rulepack/current     규칙팩 (관리자만 수정)
-//   organizations/{orgId}/meta/settings        통장 잔액·할 일 완료 기록
+//   organizations/{orgId}/comments/{id}        확인·승인·감사 코멘트 (모든 승인 팀원 작성 가능)
+//   organizations/{orgId}/rulepack/current     규칙팩 (회장만 수정)
+//   organizations/{orgId}/meta/settings        통장 잔액·할 일 완료 기록·예산 배분
 //   organizations/{orgId}/auditLogs/{id}       감사 로그 (수정·삭제 불가)
 
 service cloud.firestore {
@@ -50,17 +61,27 @@ service cloud.firestore {
         : get(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data.role;
     }
 
-    // 승인된 팀원만 읽기 가능 (pending 은 아무 자료도 읽지 못함)
+    // v1.1.0 하위 호환 별칭 매핑 (admin→president, editor→treasurer, viewer→professor)
+    function canonRole(r) {
+      return r == 'admin' ? 'president' : r == 'editor' ? 'treasurer' : r == 'viewer' ? 'professor' : r;
+    }
+
+    // 승인된 5개 역할만 읽기 가능 (pending 은 아무 자료도 읽지 못함)
     function canRead(orgId) {
-      return roleOf(orgId) in ['admin', 'editor', 'viewer'];
+      return canonRole(roleOf(orgId)) in ['president', 'treasurer', 'vice_president', 'professor', 'delegate']
+        || roleOf(orgId) in ['admin', 'editor', 'viewer'];
     }
-    // 편집자·관리자만 쓰기 가능
+    // 쓰기(입력·수정): 회장·총무부장만
     function canEdit(orgId) {
-      return roleOf(orgId) in ['admin', 'editor'];
+      return canonRole(roleOf(orgId)) in ['president', 'treasurer'];
     }
-    // 관리자(회장)만: 삭제·역할 변경·규칙팩·백업
+    // 회장만: 삭제·팀원 역할 변경·규칙팩·백업
     function isAdmin(orgId) {
-      return roleOf(orgId) == 'admin';
+      return canonRole(roleOf(orgId)) == 'president';
+    }
+    // 감사 판정·지적: 회장·총무부장·대의원
+    function canAudit(orgId) {
+      return canonRole(roleOf(orgId)) in ['president', 'treasurer', 'delegate'];
     }
 
     match /organizations/{orgId} {
@@ -71,34 +92,34 @@ service cloud.firestore {
       allow update: if isAdmin(orgId) && request.resource.data.createdBy == resource.data.createdBy;
       allow delete: if false;
 
-      // ── 팀원 (uid 별 역할) ──────────────────────────────────────
+      // ── 팀원 (uid 별 역할: 5개 역할 + pending, 회장이 언제든지 변경) ──
       match /members/{uid} {
-        allow read: if signedIn() && (request.auth.uid == uid || isAdmin(orgId));
-        // 본인 문서 생성: 팀을 만든 사람은 admin, 나머지는 초대 코드가 맞을 때만 pending
+        allow read: if signedIn() && (request.auth.uid == uid || isAdmin(orgId) || canAudit(orgId));
+        // 본인 문서 생성: 팀을 만든 사람은 president(또는 기존 admin), 나머지는 초대 코드가 맞을 때만 pending
         allow create: if signedIn() && request.auth.uid == uid && (
-          (request.resource.data.role == 'admin' &&
+          ((request.resource.data.role == 'president' || request.resource.data.role == 'admin') &&
             get(/databases/$(database)/documents/organizations/$(orgId)).data.createdBy == request.auth.uid) ||
           (request.resource.data.role == 'pending' &&
             request.resource.data.inviteCode == get(/databases/$(database)/documents/organizations/$(orgId)).data.inviteCode)
         );
-        // 역할 승인·변경·삭제는 관리자만
+        // 역할 승인·변경·삭제는 회장만 (president/treasurer/vice_president/professor/delegate/pending)
         allow update: if isAdmin(orgId);
         allow delete: if isAdmin(orgId) && uid != request.auth.uid;
       }
 
-      // ── 규칙팩: 읽기는 팀원, 수정은 관리자만 ─────────────────────
+      // ── 규칙팩: 읽기는 팀원, 수정은 회장만 ─────────────────────
       match /rulepack/{docId} {
         allow read: if canRead(orgId);
         allow write: if isAdmin(orgId);
       }
 
-      // ── 공용 설정 (통장 잔액·할 일 완료 기록) ───────────────────
+      // ── 공용 설정 (통장 잔액·할 일 완료 기록·예산 배분) ─────────
       match /meta/{docId} {
         allow read: if canRead(orgId);
         allow write: if canEdit(orgId);
       }
 
-      // ── 행사·문서·영수증·장부·감사·조직도·할 일 ──────────────────
+      // ── 행사·문서·영수증·장부·조직도·할 일 ──────────────────────
       match /events/{id} {
         allow read: if canRead(orgId);
         allow create, update: if canEdit(orgId);
@@ -121,7 +142,9 @@ service cloud.firestore {
       }
       match /audits/{id} {
         allow read: if canRead(orgId);
-        allow create, update: if canEdit(orgId);
+        allow create: if canEdit(orgId);
+        // 감사 판정 입력은 회장·총무부장·대의원
+        allow update: if canEdit(orgId) || canAudit(orgId);
         allow delete: if isAdmin(orgId);
       }
       match /org/{id} {
@@ -135,7 +158,7 @@ service cloud.firestore {
         allow delete: if isAdmin(orgId);
       }
 
-      // ── 확인·승인 코멘트: 읽기 전용(viewer)도 본인 이름으로 남길 수 있음
+      // ── 확인·승인·감사 코멘트: 승인된 팀원(교수님·부회장·대의원 포함) 누구나 본인 이름으로 작성
       match /comments/{id} {
         allow read: if canRead(orgId);
         allow create: if canRead(orgId) && request.resource.data.authorUid == request.auth.uid;
@@ -146,7 +169,7 @@ service cloud.firestore {
       // ── 감사 로그: 추가만 가능, 수정·삭제 불가 ───────────────────
       match /auditLogs/{id} {
         allow read: if canRead(orgId);
-        allow create: if canEdit(orgId) && request.resource.data.uid == request.auth.uid;
+        allow create: if (canEdit(orgId) || canAudit(orgId)) && request.resource.data.uid == request.auth.uid;
         allow update, delete: if false;
       }
     }
@@ -159,13 +182,15 @@ service cloud.firestore {
 }`,
   storage: `rules_version = '2';
 
-// 학생회 자동화 v1.1.0 — Storage 보안 규칙 (영수증 사진)
+// 학생회 자동화 v1.2.0 — Storage 보안 규칙 (영수증 사진 · 5개 역할 RBAC)
 // ④ 설정 → 팀 공유(Firebase) → "Storage 규칙 복사" 버튼으로 복사해
 // Firebase 콘솔 → Storage → 규칙 탭에 붙여넣고 [게시]하세요.
 //
 // 경로: organizations/{orgId}/receipts/{receiptId}.jpg
 // 사진은 올리기 전에 브라우저에서 긴 변 1280px · JPEG 품질 0.75 로 압축합니다(무료 한도 절약).
 // 역할(role)은 Firestore 의 organizations/{orgId}/members/{uid}.role 을 그대로 확인합니다.
+// 확정 5개 역할: president(회장) · treasurer(총무부장) · vice_president(부회장) · professor(교수님) · delegate(대의원)
+// 하위 호환 별칭: admin→president, editor→treasurer, viewer→professor
 
 service firebase.storage {
   match /b/{bucket}/o {
@@ -180,15 +205,28 @@ service firebase.storage {
         : firestore.get(/databases/(default)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data.role;
     }
 
+    // 하위 호환 별칭 매핑 (admin→president, editor→treasurer, viewer→professor)
+    function canonRole(r) {
+      return r == 'admin' ? 'president' : r == 'editor' ? 'treasurer' : r == 'viewer' ? 'professor' : r;
+    }
+    // 승인된 5개 역할만 읽기 (교수님은 앱에서 자동 마스킹, 대의원·부회장은 열람)
+    function canRead(orgId) {
+      return canonRole(roleOf(orgId)) in ['president', 'treasurer', 'vice_president', 'professor', 'delegate'];
+    }
+    // 회장·총무부장만 영수증 업로드·수정
+    function canEdit(orgId) {
+      return canonRole(roleOf(orgId)) in ['president', 'treasurer'];
+    }
+
     match /organizations/{orgId}/receipts/{fileName} {
-      // 팀원(admin·editor·viewer)만 읽기
-      allow read: if roleOf(orgId) in ['admin', 'editor', 'viewer'];
-      // 편집자·관리자만 쓰기 (2MB 이하 이미지만)
-      allow write: if roleOf(orgId) in ['admin', 'editor']
+      // 승인된 팀원만 읽기
+      allow read: if canRead(orgId);
+      // 회장·총무부장만 쓰기 (2MB 이하 이미지만)
+      allow write: if canEdit(orgId)
         && request.resource.size < 2 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
-      // 삭제는 관리자만
-      allow delete: if roleOf(orgId) == 'admin';
+      // 삭제는 회장만 — 하위 호환: allow delete: if roleOf(orgId) == 'admin';
+      allow delete: if canonRole(roleOf(orgId)) == 'president';
     }
 
     // 그 밖의 경로는 모두 거부
@@ -199,11 +237,17 @@ service firebase.storage {
 }`
 };
 const ROLE_META = {
-  local:   { key: 'local',   label: '로컬 전용(내 기기)',        short: '로컬 전용', badge: 'gray',   desc: '이 기기에만 저장 — Firebase 미연결' },
-  admin:   { key: 'admin',   label: '관리자 (회장)',            short: '관리자',   badge: 'blue',   desc: '전체 편집 · 규칙팩 · 팀원 관리 · 삭제 · 백업/복원' },
-  editor:  { key: 'editor',  label: '편집자 (부회장·총무)',      short: '편집자',   badge: 'green',  desc: '행사·예산·영수증·결산·공지 작성/수정 · 할 일 완료' },
-  viewer:  { key: 'viewer',  label: '읽기 전용 (교수님·대의원)', short: '읽기 전용', badge: 'yellow', desc: '보기 전용 · 민감정보 마스킹 · 확인 코멘트' },
-  pending: { key: 'pending', label: '승인 대기',                short: '승인 대기', badge: 'red',    desc: '관리자 승인 전에는 자료가 보이지 않습니다' }
+  local:          { key: 'local',          label: '로컬 전용(내 기기)',            short: '로컬 전용', badge: 'gray',   desc: '이 기기에만 저장 — Firebase 미연결' },
+  /* v1.2.0 확정 5개 역할 프리셋 (회장이 언제든지 변경) — 기존 admin→president, editor→treasurer, viewer→professor 하위 호환 */
+  president:      { key: 'president',      canon: 'president',      label: '회장 (관리자)',          short: '회장',       badge: 'blue',   desc: '모든 권한 — 편집·삭제·규칙팩·팀원 역할 변경·백업·감사·의견' },
+  admin:          { key: 'admin',          canon: 'president',      label: '회장 (관리자)',          short: '관리자',     badge: 'blue',   desc: '모든 권한 — 편집·삭제·규칙팩·팀원 역할 변경·백업·감사·의견 (기존 admin)' },
+  treasurer:      { key: 'treasurer',      canon: 'treasurer',      label: '총무부장 (편집자)',      short: '총무부장',   badge: 'green',  desc: '수입·지출 입력/출력(CSV·A4·복사)/수정 · 영수증 업로드/수정 · 할 일 완료 · 의견 (삭제·규칙팩·권한 변경 불가)' },
+  editor:         { key: 'editor',         canon: 'treasurer',      label: '총무부장 (편집자)',      short: '편집자',     badge: 'green',  desc: '수입·지출 입력/출력(CSV·A4·복사)/수정 · 영수증 업로드/수정 · 할 일 완료 · 의견 (기존 editor)' },
+  vice_president: { key: 'vice_president', canon: 'vice_president', label: '부회장',                short: '부회장',     badge: 'yellow', desc: '열람 + 의견 남기기 (수정·삭제 불가)' },
+  professor:      { key: 'professor',      canon: 'professor',      label: '교수님 (읽기 전용)',    short: '교수님',     badge: 'yellow', desc: '열람 + 의견 · 민감정보 자동 마스킹 기본 켜짐 (수정·삭제 불가)' },
+  viewer:         { key: 'viewer',         canon: 'professor',      label: '교수님 (읽기 전용)',    short: '읽기 전용', badge: 'yellow', desc: '열람 + 의견 · 민감정보 자동 마스킹 기본 켜짐 (기존 viewer)' },
+  delegate:       { key: 'delegate',       canon: 'delegate',       label: '대의원',                short: '대의원',     badge: 'yellow', desc: '열람 + 수입·지출 의견 + 감사(감사 탭 판정·지적 코멘트) — 장부·행사·영수증 수정·삭제 불가' },
+  pending:        { key: 'pending',        canon: 'pending',        label: '승인 대기',            short: '승인 대기', badge: 'red',    desc: '관리자 승인 전에는 자료가 보이지 않습니다' }
 };
 const DEFAULT_RULEPACK = JSON.parse(document.getElementById('rulepack-default').textContent);
 
@@ -333,7 +377,7 @@ function freshState(rulepack){
   return {
     version: 1, onboarded: false, seq: 1,
     rulepack: deepClone(rulepack || DEFAULT_RULEPACK),
-    settings: { deviceName: guessDevice(), dark: false, maskView: false, bankBalance: null, lastSavedAt: '', collab: freshCollab() },
+    settings: { deviceName: guessDevice(), dark: false, maskView: false, bankBalance: null, lastSavedAt: '', budgetPlan: { carryover: 0, headcounts: {}, allocations: {} }, collab: freshCollab() },
     org: [], events: [], docs: [], receipts: [], ledger: [], tasks: [], taskDone: {}, audits: [], notices: [], comments: []
   };
 }
@@ -343,13 +387,15 @@ function normalizeState(s){
   out.rulepack = deepMerge(deepClone(DEFAULT_RULEPACK), (s && s.rulepack) || {});
   out.settings = Object.assign(base.settings, (s && s.settings) || {});
   out.settings.collab = Object.assign(freshCollab(), (s && s.settings && s.settings.collab) || {});
+  const bp = (out.settings.budgetPlan && typeof out.settings.budgetPlan === 'object') ? out.settings.budgetPlan : {};
+  out.settings.budgetPlan = { carryover: (bp.carryover === undefined || bp.carryover === null ? 0 : bp.carryover), headcounts: (bp.headcounts && typeof bp.headcounts === 'object' ? bp.headcounts : {}), allocations: (bp.allocations && typeof bp.allocations === 'object' ? bp.allocations : {}) };
   ['org','events','docs','receipts','ledger','tasks','audits','notices','comments'].forEach(k => { if (!Array.isArray(out[k])) out[k] = []; });
   if (!out.taskDone || typeof out.taskDone !== 'object') out.taskDone = {};
   if (!out.seq) out.seq = 100;
   return out;
 }
 let st = null;
-const ui = { tab: 'events', eventId: null, openSteps: new Set(), openFolds: new Set(), editingReceipt: null, modal: null, printReceipt: null, importMode: 'restore', pendingPhoto: null };
+const ui = { tab: 'events', eventId: null, openSteps: new Set(), openFolds: new Set(), editingReceipt: null, modal: null, printReceipt: null, importMode: 'restore', pendingPhoto: null, photoSlot: 1, bankRecon: null, bankReconFile: '', aiKeywords: {}, aiPlanPending: '' };
 
 function loadState(){
   try {
@@ -467,6 +513,543 @@ function ledgerTotals(){
   const balance = income - expense;
   const bank = (st.settings.bankBalance === null || st.settings.bankBalance === undefined || st.settings.bankBalance === '') ? null : Number(st.settings.bankBalance);
   return { income, expense, balance, bankBalance: bank, bankMatch: bank === null ? null : bank === balance, rows: st.ledger.length };
+}
+
+/* ============================ v1.2.0 학번별 회비 ============================ */
+function duesMap(){
+  const m = st && st.rulepack ? st.rulepack.duesByCohort : null;
+  return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {};
+}
+function duesCohortOf(row){
+  if (!row) return '';
+  if (row.cohort) return String(row.cohort);
+  const txt = String(row.specialNote || '') + ' ' + String(row.bankNote || '');
+  const m = txt.match(/(\d{2})\s*학번/);
+  return m ? m[1] + '학번' : '';
+}
+function duesExpected(cohort, headcount){
+  const amt = Number(duesMap()[cohort]);
+  if (!cohort || !isFinite(amt) || amt <= 0) return null;
+  const hc = Math.max(1, Number(headcount) || 1);
+  return amt * hc;
+}
+function isDuesRow(l){ return !!(l && l.type === '수입' && (l.category === '학생회비' || /회비/.test(l.category || '') || l.cohort)); }
+function duesMismatch(row){
+  if (!row || row.type !== '수입') return null;
+  const cohort = duesCohortOf(row);
+  if (!cohort) return null;
+  const hc = Math.max(1, Number(row.headcount) || 1);
+  const exp = duesExpected(cohort, hc);
+  if (exp === null) return null;
+  const actual = Number(row.amount) || 0;
+  if (actual === exp) return null;
+  return { cohort, headcount: hc, expected: exp, actual, diff: actual - exp };
+}
+function duesStatus(){
+  const map = duesMap();
+  const groups = {};
+  const addGroup = k => { if (!groups[k]) groups[k] = { cohort: k, amount: (map[k] !== undefined && map[k] !== null) ? Number(map[k]) : null, count: 0, sum: 0, late: 0, mismatch: 0 }; return groups[k]; };
+  Object.keys(map).forEach(addGroup);
+  let totalCount = 0, totalSum = 0, lateCount = 0, mismatchCount = 0;
+  st.ledger.filter(isDuesRow).forEach(l => {
+    const c = duesCohortOf(l) || '학번 미지정';
+    const g = addGroup(c);
+    const amt = Number(l.amount) || 0;
+    g.count++; g.sum += amt; totalCount++; totalSum += amt;
+    if (l.lateFlag) { g.late++; lateCount++; }
+    if (duesMismatch(l)) { g.mismatch++; mismatchCount++; }
+  });
+  const order = Object.keys(map).concat(Object.keys(groups).filter(k => !(k in map)));
+  return { groups: order.map(k => groups[k]), totalCount, totalSum, lateCount, mismatchCount, duesByCohort: map };
+}
+function ledgerSorted(){
+  return st.ledger.slice().sort((a, b) => ((Number(a.seq) || 0) - (Number(b.seq) || 0)) || String(a.date || '').localeCompare(String(b.date || '')));
+}
+
+/* ============================ v1.2.0 K-YOULIFE 입력 마감 신호등 ============================ */
+function kYoulifeDeadline(dateStr){
+  if (!dateStr) return '';
+  const rp = st.rulepack, hm = holidayMap(rp);
+  return calcDeadlineDate(dateStr, rp.deadlines.ledger_entry, hm);
+}
+function isKYoulifeDoneReceipt(r){ return !!(r && (r.kYoulifeEntered === true || (r.kYoulifeEntered === undefined && r.ledgerEntered))); }
+function isKYoulifeDoneRow(row){
+  if (!row) return false;
+  if (row.kYoulifeEntered === true) return true;
+  if (row.kYoulifeEntered === false) return false;
+  if (row.receiptId) return isKYoulifeDoneReceipt(receiptById(row.receiptId));
+  return false;
+}
+function kYoulifeState(anchorDate, done){
+  if (done) return { state: 'done', tone: 'green', text: '완료', left: null, deadline: kYoulifeDeadline(anchorDate) };
+  const dl = kYoulifeDeadline(anchorDate);
+  if (!dl) return { state: 'none', tone: 'gray', text: '거래일 없음', left: null, deadline: '' };
+  const hm = holidayMap(st.rulepack);
+  const today = todayStr();
+  if (today > dl) {
+    const over = Math.round((parseDate(today) - parseDate(dl)) / 86400000);
+    return { state: 'over', tone: 'red', text: '기한 미준수 (+' + over + '일 경과 · 달력일)', left: -1, overdueDays: over, deadline: dl };
+  }
+  const n = businessDaysUntil(dl, hm);
+  if (n === 0) return { state: 'today', tone: 'yellow', text: '오늘 23:29 마감!', left: 0, deadline: dl };
+  if (n <= 2) return { state: 'soon', tone: 'yellow', text: 'K-YOULIFE 마감 임박 · D-' + n + ' (마감 ' + fmtMD(dl) + ' 23:29 · 영업일)', left: n, deadline: dl };
+  return { state: 'ok', tone: 'green', text: 'K-YOULIFE D-' + n + ' (마감 ' + fmtMD(dl) + ' 23:29 · 영업일)', left: n, deadline: dl };
+}
+function kYoulifeItems(){
+  return ledgerSorted().map(r => {
+    const done = isKYoulifeDoneRow(r);
+    const stt = kYoulifeState(r.date, done);
+    return { row: r, deadline: stt.deadline, done, state: stt.state, tone: stt.tone, text: stt.text, left: stt.left };
+  });
+}
+function kYoulifeSummary(){
+  const items = kYoulifeItems();
+  const pending = items.filter(x => !x.done);
+  const green = pending.filter(x => x.tone === 'green').length;
+  const yellow = pending.filter(x => x.tone === 'yellow').length;
+  const red = pending.filter(x => x.tone === 'red').length;
+  const done = items.filter(x => x.done).length;
+  return { items, pendingCount: pending.length, urgentCount: yellow + red, green, yellow, red, done, total: items.length };
+}
+function ledgerItemDetail(row){
+  if (!row || row.type !== '지출' || !(row.lines || []).length) return '';
+  return row.lines.map(fmtLine).join(' | ');
+}
+function ledgerRowEventName(row){
+  if (row.type === '수입') return row.category || '수입';
+  const ev = eventById(row.eventId);
+  return ev ? ev.name : '';
+}
+function ledgerRemark(row){
+  const parts = [];
+  if (row.depositor) parts.push('입금자 ' + row.depositor);
+  if (row.cohort) parts.push(String(row.cohort) + (Number(row.headcount) > 1 ? ' ' + Number(row.headcount) + '명' : ''));
+  if (row.specialNote) parts.push(row.specialNote);
+  if (row.lateFlag) parts.push('기한미준수');
+  return parts.join(' / ');
+}
+
+/* ============================ v1.2.0 학년도 롤오버 · 특별예산 · 연간 배분 · 주요 행사 프리셋 ============================ */
+function fiscalYear(){
+  const y = Number(st && st.rulepack ? st.rulepack.fiscalYear : 0);
+  return (isFinite(y) && y >= 2000 && y <= 2100) ? Math.round(y) : new Date().getFullYear();
+}
+function studyYears(){
+  const n = Number(st.rulepack.studyYears);
+  return (isFinite(n) && n > 0) ? Math.max(1, Math.round(n)) : 3;
+}
+function budgetPlan(){
+  if (!st.settings.budgetPlan || typeof st.settings.budgetPlan !== 'object') st.settings.budgetPlan = { carryover: 0, headcounts: {}, allocations: {} };
+  const bp = st.settings.budgetPlan;
+  if (bp.carryover === undefined || bp.carryover === null || bp.carryover === '') bp.carryover = 0;
+  if (!bp.headcounts || typeof bp.headcounts !== 'object') bp.headcounts = {};
+  if (!bp.allocations || typeof bp.allocations !== 'object') bp.allocations = {};
+  return bp;
+}
+function cohortEntryYear(cohort){
+  const m = String(cohort || '').match(/^(\d{2})\s*학번/);
+  return m ? 2000 + Number(m[1]) : null;
+}
+function cohortGrade(cohort){
+  const ey = cohortEntryYear(cohort);
+  return ey === null ? null : (fiscalYear() - ey + 1);
+}
+function gradeLabelFor(cohort){
+  const g = cohortGrade(cohort);
+  if (g === null) return '';
+  if (g > studyYears()) return '졸업';
+  if (g <= 0) return g === 0 ? '신입생' : '입학 예정';
+  return g + '학년';
+}
+function cohortGradeLabel(cohort){
+  const g = cohortGrade(cohort);
+  if (g === null) return '';
+  if (g > studyYears()) return '졸업(배분 제외)';
+  if (g <= 0) return g === 0 ? '신입생' : '입학 예정';
+  return g + '학년';
+}
+function cohortDisplayName(cohort){ const gl = cohortGradeLabel(cohort); return gl ? cohort + ' (' + gl + ')' : cohort; }
+function normEntryYear(v){
+  const digits = String(v == null ? '' : v).replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length >= 4) { const y4 = Number(digits.slice(-4)); return (y4 >= 2000 && y4 <= 2100) ? pad2(y4 % 100) : ''; }
+  if (digits.length <= 2) { const y = Number(digits); return (y >= 0 && y <= 99) ? pad2(y) : ''; }
+  return '';
+}
+function ensureFreshmanCohort(fy){
+  const y = Number(fy) || fiscalYear();
+  const key = pad2(y % 100) + '학번';
+  const rp = st.rulepack;
+  if (!rp.duesByCohort || typeof rp.duesByCohort !== 'object' || Array.isArray(rp.duesByCohort)) rp.duesByCohort = {};
+  const added = [];
+  if (rp.duesByCohort[key] === undefined) {
+    const def = Number(rp.defaultFreshmanDues);
+    rp.duesByCohort[key] = (isFinite(def) && def > 0) ? def : 150000;
+    added.push(key);
+  }
+  const bp = budgetPlan();
+  if (bp.headcounts[key] === undefined) bp.headcounts[key] = 0;
+  return added;
+}
+function specialBudgets(){ const a = st.rulepack.specialBudgets; return Array.isArray(a) ? a : []; }
+function specialBudgetAmount(b){ return (Number(b && b.count) || 0) * (Number(b && b.unit) || 0); }
+function specialBudgetTotal(){ return specialBudgets().reduce((s, b) => s + specialBudgetAmount(b), 0); }
+function duesAllocation(){
+  ensureFreshmanCohort(fiscalYear());
+  const map = duesMap(), bp = budgetPlan(), sy = studyYears();
+  const rows = Object.keys(map).map(k => {
+    const fee = Number(map[k]) || 0;
+    const hc = Math.max(0, Number(bp.headcounts[k]) || 0);
+    const cohortTotal = hc * fee;
+    const g = cohortGrade(k);
+    const excluded = g !== null && g > sy;
+    const annual = excluded ? 0 : Math.round(cohortTotal / sy);
+    return { cohort: k, label: cohortDisplayName(k), grade: g, gradeLabel: cohortGradeLabel(k), excluded, fee, headcount: hc, cohortTotal, studyYears: sy, annual };
+  });
+  return {
+    rows, studyYears: sy, fiscalYear: fiscalYear(),
+    annualTotal: rows.reduce((s, r) => s + r.annual, 0),
+    cohortSumTotal: rows.reduce((s, r) => s + r.cohortTotal, 0)
+  };
+}
+function budgetSummary(){
+  const lt = ledgerTotals();
+  const bp = budgetPlan();
+  const carryover = Number(bp.carryover) || 0;
+  const income = lt.income;
+  const special = specialBudgetTotal();
+  const totalAvailable = carryover + income;
+  const generalAvailable = totalAvailable - special;
+  const alloc = duesAllocation();
+  return { carryover, income, special, totalAvailable, generalAvailable, annualAllocationTotal: alloc.annualTotal };
+}
+function presetEvents(){ const a = st.rulepack.presetEvents; return Array.isArray(a) ? a.map(x => String(x == null ? '' : x)).filter(x => x.trim()) : []; }
+function normEventName(s){ return String(s == null ? '' : s).replace(/\s+/g, ''); }
+function eventForPreset(name){ return st.events.find(e => e && (e.presetName === name || normEventName(e.name) === normEventName(name))); }
+function presetBudgetRows(){
+  const bp = budgetPlan();
+  const rows = presetEvents().map(name => {
+    const ev = eventForPreset(name);
+    const allocated = Number(bp.allocations[name]) || 0;
+    const spent = ev ? st.ledger.filter(l => l.type === '지출' && l.eventId === ev.id).reduce((s, l) => s + (Number(l.amount) || 0), 0) : 0;
+    return { name, allocated, spent, remaining: allocated - spent, eventId: ev ? ev.id : null, hasEvent: !!ev };
+  });
+  return { rows, allocatedTotal: rows.reduce((s, r) => s + r.allocated, 0), spentTotal: rows.reduce((s, r) => s + r.spent, 0) };
+}
+function buildBudgetCsv(){
+  const lines = [];
+  const push = arr => lines.push(csvLine(arr));
+  const sb = specialBudgets(), sbt = specialBudgetTotal();
+  push(['[특별예산]']);
+  push(['목적명', '인원/수량', '단가', '금액']);
+  sb.forEach(b => push([b.name || '', Number(b.count) || 0, Number(b.unit) || 0, specialBudgetAmount(b)]));
+  push(['특별예산 합계', '', '', sbt]);
+  push([]);
+  const al = duesAllocation();
+  push(['[학번별 회비 · 연간 배분]']);
+  push(['학번', '기준 학년도', '재학년수 기준', '회비(1인)', '인원수', '학번별 합계', '연간 배분액', '졸업 제외']);
+  al.rows.forEach(r => push([r.label, al.fiscalYear, r.studyYears, r.fee, r.headcount, r.cohortTotal, r.annual, r.excluded ? 'Y' : 'N']));
+  push(['총 연간 가용액', '', '', '', '', '', al.annualTotal, '']);
+  push([]);
+  const pb = presetBudgetRows();
+  push(['[주요 행사 배분]']);
+  push(['행사명', '배정 예산', '집행(전자장부 지출)', '잔액', '행사 생성']);
+  pb.rows.forEach(r => push([r.name, r.allocated, r.spent, r.remaining, r.hasEvent ? 'O' : 'X']));
+  push(['배정 합계', pb.allocatedTotal, pb.spentTotal, pb.allocatedTotal - pb.spentTotal, '']);
+  push([]);
+  const bs = budgetSummary();
+  push(['[가용 예산 요약]']);
+  push(['이월금', bs.carryover]);
+  push(['올해 수납액', bs.income]);
+  push(['특별예산', bs.special]);
+  push(['특별예산 제외 일반 행사 배분 가능액', bs.generalAvailable]);
+  push(['배정 합계', pb.allocatedTotal]);
+  push(['가용 예산 잔여액', bs.generalAvailable - pb.allocatedTotal]);
+  return '\uFEFF' + lines.join('\r\n') + '\r\n';
+}
+
+/* ============================ v1.2.0 목적 및 취지 추천글 (BYO Gemini · 템플릿 · 프롬프트) ============================ */
+const GEMINI_KEY_STORAGE = 'council_app_v1_gemini_key';
+function getGeminiKey(){ try { return (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim(); } catch (e) { return ''; } }
+function setGeminiKey(v){ try { if (v) localStorage.setItem(GEMINI_KEY_STORAGE, String(v).trim()); else localStorage.removeItem(GEMINI_KEY_STORAGE); } catch (e) {} }
+function purposeTemplateKind(ev){
+  const n = String((ev && ev.name) || '');
+  if (/체육/.test(n)) return '체육대회';
+  if (/종강/.test(n)) return '종강총회/종강페스타';
+  if (/축제/.test(n)) return '대학교 축제';
+  if (/로컬|브랜딩|현장/.test(n)) return '로컬브랜딩 현장체험';
+  if (/입학/.test(n)) return '입학식';
+  if (/졸업/.test(n)) return '졸업식';
+  return '일반 행사';
+}
+const PURPOSE_TEMPLATES = {
+  '체육대회': [
+    '학업과 일상에 지친 {audience}의 스트레스를 해소하고 활력을 충전하며, 학과 구성원 간 친목과 소속감을 다지는 화합의 장으로 {place}에서 {name}을(를) 개최하고자 함. 다양한 체육 활동과 응원을 통해 협동심과 공동체 의식을 키우는 데 목적이 있음.',
+    '1. 핵심목적: 친목 도모와 소속감 증대 — 단체 경기와 응원에 함께 참여하며 유대감을 형성함.',
+    '2. 스트레스 해소 및 활력 충전: 학점·취업·창업 준비로 쌓인 피로를 풀고 캠퍼스 생활의 활력을 높임.',
+    '3. 협동심과 공동체 의식 함양: 학우 간 호흡을 맞추고 목표를 향해 협력하는 과정을 학습함.',
+    '4. 건전한 경쟁과 소통: 선후배·동기 간의 벽을 허물고 공정한 경쟁 속에서 건강한 소통의 장을 마련함.'
+  ].join('\n'),
+  '종강총회/종강페스타': [
+    '한 학기 동안 학업과 시험에 지친 {audience}을(를) 위로하고 방학의 시작을 즐겁게 맞이할 수 있도록 {place}에서 {name}을(를) 진행함. 학우 간 유대감을 다지고 건전한 놀이 문화를 조성하는 데 목적이 있음.',
+    '1. 핵심목적: 학기 말 스트레스 해소 및 재충전 — 기말고사 이후 쌓인 피로와 심리적 부담을 풀고 쉼의 시간을 제공함.',
+    '2. 유대감 형성: 동기·선후배 간 친목을 도모하고 학과 공동체 의식을 강화함.',
+    '3. 건전한 놀이 문화 조성: 음주 위주의 뒤풀이에서 벗어나 문화 공연·게임·경품 추첨 등 누구나 참여할 수 있는 건전한 종강 문화를 형성함.',
+    '4. 소통과 화합: 학기 중의 이야기를 나누며 서로를 이해하고 화합하는 장을 마련함.'
+  ].join('\n'),
+  '대학교 축제': [
+    '{audience}과 지역 주민이 함께 어울리는 축제의 장으로 {place}에서 {name}을(를) 개최함. 학과의 특색을 알리고 구성원 간 화합과 지역 사회와의 소통을 넓히는 데 목적이 있음.',
+    '1. 핵심목적: 학과 고유의 특색을 살린 참여형 부스와 공연을 통해 축제 분위기를 활성화함.',
+    '2. 소통과 화합: 재학생·졸업생·지역 주민이 함께 참여하며 세대와 전공의 경계를 넘어 소통함.',
+    '3. 지역 상생: 지역 상권과 연계한 프로그램으로 지역 사회에 기여하고 상생의 가치를 실천함.',
+    '4. 역량 강화: 기획·운영 전반에 학우가 직접 참여하여 실무 역량과 협업 능력을 키움.'
+  ].join('\n'),
+  '로컬브랜딩 현장체험': [
+    '로컬 브랜딩 현장 탐방은 지역 고유의 자원과 생활 방식을 발굴하여 ‘살고 싶고 찾아오고 싶은 매력적인 공간’으로 만드는 우수 사례를 {audience}이(가) 직접 체험하고 분석하기 위해 {place}에서 진행됨. 이를 통해 실무 역량을 강화하고 지역 활성화의 해법을 모색하는 데 목적이 있음.',
+    '1. 핵심목적: 성공 요인 분석 — 지역의 역사·문화·특산품 등 고유 자원이 차별화된 브랜드로 재탄생한 핵심 전략을 파악함.',
+    '2. 우수 사례 벤치마킹: 공간 기획·지역 상권 활성화·창업 지원 등 실질적인 로컬 비즈니스 운영 모델을 학습함.',
+    '3. 현장 소통 및 네트워크 형성: 현장 관계자·마을 주민과의 간담회를 통해 실제 애로사항과 해결 방안을 공유함.',
+    '4. 지역 활성화 아이디어 발굴: 성공 사례를 접목해 지역 고유의 매력을 살리는 새로운 프로젝트와 정책 아이디어를 도출함.'
+  ].join('\n'),
+  '입학식': [
+    '{audience}의 새로운 시작을 축하하고 대학 생활의 첫걸음을 함께하는 자리로 {place}에서 {name}을(를) 진행함. 소속감을 부여하고 학과 생활 전반에 대한 안내를 제공하는 데 목적이 있음.',
+    '1. 핵심목적: 신입생 환영과 소속감 부여 — 학과 구성원으로서의 자긍심과 유대감을 형성함.',
+    '2. 학과 소개: 교육 과정·교수진·학과 시설과 주요 행사 일정을 안내함.',
+    '3. 교류의 장 마련: 선후배·동기 간 첫 만남을 통해 친목을 도모하고 정보를 교환함.',
+    '4. 대학생활 적응 지원: 학업·생활·복지 정보를 제공하여 안정적인 대학 생활을 돕고 기대감을 높임.'
+  ].join('\n'),
+  '졸업식': [
+    '{audience}의 졸업을 축하하고 그동안의 성장과 노고를 함께 나누는 자리로 {place}에서 {name}을(를) 진행함. 졸업생에게는 자긍심을, 재학생에게는 선배의 길을 이어받는 의미를 전하는 데 목적이 있음.',
+    '1. 핵심목적: 졸업 축하와 격려 — 학위 취득의 결실을 구성원과 함께 축하하고 노고를 격려함.',
+    '2. 추억 나눔: 학과 생활을 되돌아보는 사진·영상과 이야기를 공유하며 마무리의 시간을 가짐.',
+    '3. 선후배 화합: 재학생과 졸업생의 네트워크를 이어 학과 공동체를 지속함.',
+    '4. 새 출발 응원: 졸업 후 진로와 앞날을 응원하며 학과와의 인연을 이어감.'
+  ].join('\n'),
+  '일반 행사': [
+    '{name}은(는) {audience}을(를) 대상으로 {place}에서 진행하는 학과 행사로, 구성원 간 소통과 화합을 도모하고 의미 있는 경험을 제공하기 위해 기획됨.',
+    '1. 핵심목적: 행사의 취지에 맞는 참여형 프로그램으로 구성원의 참여를 이끌어 냄.',
+    '2. 소통과 화합: 학우 간 친목을 도모하고 학과 공동체 의식을 강화함.',
+    '3. 역량 강화: 기획·운영 과정에서 학우의 실무 역량과 협업 능력을 키움.',
+    '4. 만족도 제고: 참여자 의견을 반영해 내실 있는 행사로 발전시킴.'
+  ].join('\n')
+};
+function fillPurposeTemplate(tpl, ev){
+  const place = (ev.place && String(ev.place).trim()) || '행사 장소';
+  const audience = (ev.audience && String(ev.audience).trim()) || '학과 학우';
+  return String(tpl).split('{name}').join(ev.name || '행사').split('{place}').join(place).split('{audience}').join(audience);
+}
+function buildPurposeTemplate(ev){ const kind = purposeTemplateKind(ev); return fillPurposeTemplate(PURPOSE_TEMPLATES[kind] || PURPOSE_TEMPLATES['일반 행사'], ev); }
+function buildAiPrompt(ev, kw){
+  const kwTxt = String(kw || '').trim();
+  return [
+    '다음 학생회 행사의 사업계획서 "목적 및 취지"를 작성해 주세요.',
+    '- 행사명: ' + (ev.name || ''),
+    '- 장소: ' + (ev.place || '(미정)'),
+    '- 대상 인원: ' + (ev.audience || '(미정)'),
+    '- 기간: ' + (ev.startDate || '') + ' ~ ' + (ev.endDate || ev.startDate || ''),
+    '- 예산: ' + fmtNum(ev.budgetPlanned || 0) + '원',
+    (kwTxt ? '- 키워드: ' + kwTxt : '- 키워드: (자유)'),
+    '',
+    '작성 형식: 도입 1~2문장으로 행사 취지를 설명한 뒤, "1. 핵심목적: ... 2. ... 3. ... 4. ..." 형식으로 4가지 항목을 구체적으로 서술해 주세요. 학생회 공식 문서체(~함, ~음)로 400~600자 분량으로 작성해 주세요.'
+  ].join('\n');
+}
+
+/* ============================ v1.2.0 전자장부 CSV 내보내기 ============================ */
+const LEDGER_CSV_HEADERS = ['번호','거래분류','거래일자','행사명','통장내역','품목상세','영수증번호','거래금액','비고/기한미준수'];
+function csvCell(v){
+  const s = v == null ? '' : String(v);
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function csvLine(arr){ return arr.map(csvCell).join(','); }
+function buildLedgerCsv(masked){
+  const names = masked ? (st.org || []).map(o => o.name).concat(st.ledger.map(l => l.depositor)).filter(n => n && String(n).trim().length >= 2) : [];
+  const maskStr = (s) => {
+    let t = masked ? maskText(String(s == null ? '' : s)) : String(s == null ? '' : s);
+    if (masked) names.forEach(n => { t = t.split(String(n)).join('○○○'); });
+    return t;
+  };
+  const lines = [csvLine(LEDGER_CSV_HEADERS)];
+  let income = 0, expense = 0;
+  ledgerSorted().forEach((r, i) => {
+    const amt = Number(r.amount) || 0;
+    if (r.type === '수입') income += amt; else expense += amt;
+    const detail = r.type === '지출' ? maskStr(ledgerItemDetail(r)) : '';
+    const remarkParts = [];
+    if (r.depositor) remarkParts.push('입금자 ' + (masked ? '○○○' : r.depositor));
+    if (r.cohort) remarkParts.push(String(r.cohort) + (Number(r.headcount) > 1 ? ' ' + Number(r.headcount) + '명' : ''));
+    if (r.specialNote) remarkParts.push(maskStr(r.specialNote));
+    if (r.lateFlag) remarkParts.push('기한미준수');
+    let remark = remarkParts.join(' / ');
+    if (masked && r.depositor) remark = remark.split(String(r.depositor)).join('○○○');
+    lines.push(csvLine([i + 1, r.type || '', r.date || '', maskStr(ledgerRowEventName(r)), maskStr(r.bankNote || ''), detail, r.receiptNo || '', amt, remark]));
+  });
+  lines.push(csvLine(['수입총액', '', '', '', '', '', '', income, '']));
+  lines.push(csvLine(['지출총액', '', '', '', '', '', '', expense, '']));
+  lines.push(csvLine(['합계', '', '', '', '', '', '', income - expense, '']));
+  return '\uFEFF' + lines.join('\r\n') + '\r\n';
+}
+function buildYearendPayload(){
+  const lt = ledgerTotals();
+  const sum = summarize();
+  return {
+    schema: 'council-yearend/1.0',
+    title: '2026~2027 결산+규칙팩 (연말 인수인계)',
+    exportedAt: todayStr(),
+    appVersion: APP_VERSION,
+    rulepack: st.rulepack,
+    duesByCohort: duesMap(),
+    duesStatus: duesStatus(),
+    ledgerTotals: lt,
+    events: sum.events.map(e => ({ id: e.id, name: e.name, planDeadline: e.planDeadline, settlementDeadline: e.settlementDeadline, budgetTotal: e.budgetTotal, closingTotal: e.closingTotal, variancePct: e.variancePct, receiptsSum: e.receiptsSum, remaining: e.remaining })),
+    state: st
+  };
+}
+
+/* ============================ v1.2.0 통장 거래내역(CSV) 자동 대조 (읽기 전용) ============================ */
+function csvSplitDelimiter(text){
+  const first = String(text || '').split(/\r?\n/).find(l => l.trim()) || '';
+  const cComma = (first.match(/,/g) || []).length, cTab = (first.match(/\t/g) || []).length, cSemi = (first.match(/;/g) || []).length;
+  if (cTab > cComma && cTab >= cSemi) return '\t';
+  if (cSemi > cComma && cSemi > cTab) return ';';
+  return ',';
+}
+function csvSplit(text){
+  const delim = csvSplitDelimiter(text);
+  const rows = []; let row = [], cur = '', inQ = false;
+  const s = String(text || '');
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inQ) {
+      if (ch === '"') { if (s[i + 1] === '"') { cur += '"'; i++; } else inQ = false; }
+      else cur += ch;
+    } else if (ch === '"') {
+      inQ = true;
+    } else if (ch === delim) {
+      row.push(cur); cur = '';
+    } else if (ch === '\n') {
+      row.push(cur); cur = ''; rows.push(row); row = [];
+    } else if (ch !== '\r') {
+      cur += ch;
+    }
+  }
+  if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+  return rows.filter(r => r.some(c => String(c).trim() !== ''));
+}
+function normBankHeader(s){ return String(s == null ? '' : s).replace(/^\uFEFF/, '').replace(/\s+/g, '').replace(/["']/g, ''); }
+function parseBankAmount(v){
+  let s = String(v == null ? '' : v).replace(/[₩원\s]/g, '');
+  if (!s || s === '-') return 0;
+  let neg = false;
+  if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
+  if (/-/.test(s)) neg = true;
+  s = s.replace(/[^0-9.]/g, '');
+  const n = Number(s) || 0;
+  return neg ? -n : n;
+}
+function normBankDate(v){
+  const s = String(v == null ? '' : v).trim();
+  let m = s.match(/(\d{4})[.\-\/]?(\d{2})[.\-\/]?(\d{2})/);
+  if (m) return m[1] + '-' + m[2] + '-' + m[3];
+  m = s.match(/^(\d{2})[.\-\/](\d{2})[.\-\/](\d{2})/);
+  if (m) return '20' + m[1] + '-' + m[2] + '-' + m[3];
+  return s.slice(0, 10);
+}
+function pickBankCol(hs, exact, partial){
+  for (const e of exact) { const i = hs.indexOf(e); if (i >= 0) return i; }
+  for (const p of partial) { const i = hs.findIndex(h => h.indexOf(p) >= 0); if (i >= 0) return i; }
+  return -1;
+}
+function bankColMap(headers){
+  const hs = (headers || []).map(normBankHeader);
+  const map = { headers: hs };
+  map.date = pickBankCol(hs, ['거래일자','거래일시','거래일','일자','날짜','거래날짜'], ['거래일','일자','날짜']);
+  map.note = pickBankCol(hs, ['적요','통장내역','내용','거래내용','기재내용','메모'], ['적요','통장내역','내용','기재내용']);
+  map.in = pickBankCol(hs, ['입금','입금액','예금하신금액','맡기신금액','입금금액'], ['예금하신','맡기신','입금액']);
+  map.out = pickBankCol(hs, ['출금','출금액','찾으신금액','지급금액','출금금액'], ['찾으신','출금액']);
+  map.balance = pickBankCol(hs, ['잔액','거래후잔액','잔고'], ['잔액','잔고']);
+  map.amount = pickBankCol(hs, ['거래금액','금액','거래액'], ['거래금액']);
+  map.kind = pickBankCol(hs, ['입출금','구분','거래구분'], ['입출금']);
+  return map;
+}
+function scoreBankHeaderRow(row){
+  const m = bankColMap(row);
+  let hits = 0;
+  if (m.date >= 0) hits++;
+  if (m.note >= 0) hits++;
+  if (m.in >= 0 || m.out >= 0 || m.amount >= 0) hits++;
+  if (m.balance >= 0) hits++;
+  return hits;
+}
+function parseBankCsvText(text){
+  const rows = csvSplit(text);
+  if (rows.length < 2) throw new Error('CSV에 거래 내역이 없습니다');
+  let hi = -1, best = 0;
+  for (let i = 0; i < Math.min(rows.length, 15); i++) {
+    const sc = scoreBankHeaderRow(rows[i]);
+    if (sc > best) { best = sc; hi = i; }
+  }
+  if (hi < 0 || best < 2) throw new Error('헤더(거래일·적요·입금·출금)를 찾지 못했습니다');
+  const map = bankColMap(rows[hi]);
+  if (map.date < 0) throw new Error('날짜(거래일/일자) 컬럼을 찾지 못했습니다');
+  const txs = [];
+  for (let i = hi + 1; i < rows.length; i++) {
+    const r = rows[i];
+    const date = normBankDate(r[map.date]);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const note = map.note >= 0 ? String(r[map.note] || '').trim() : '';
+    let dep = map.in >= 0 ? Math.abs(parseBankAmount(r[map.in])) : 0;
+    let wd = map.out >= 0 ? Math.abs(parseBankAmount(r[map.out])) : 0;
+    if (map.in < 0 && map.out < 0 && map.amount >= 0) {
+      const v = parseBankAmount(r[map.amount]);
+      const kind = map.kind >= 0 ? String(r[map.kind] || '') : '';
+      if (/출금|지급/.test(kind) || v < 0) wd = Math.abs(v); else dep = Math.abs(v);
+    }
+    if (!dep && !wd) continue;
+    const bal = map.balance >= 0 ? parseBankAmount(r[map.balance]) : null;
+    txs.push({ idx: txs.length, date, note, deposit: dep, withdrawal: wd, amount: dep > 0 ? dep : wd, type: dep > 0 ? '수입' : '지출', balance: bal });
+  }
+  return { headers: rows[hi].map(normBankHeader), map, txs };
+}
+function normNote(s){ return String(s == null ? '' : s).replace(/[\s()\[\]{}\-_.·*:,]/g, '').toLowerCase(); }
+function noteSim(a, b){
+  const x = normNote(a), y = normNote(b);
+  if (!x || !y) return 0;
+  if (x === y) return 3;
+  if (x.indexOf(y) >= 0 || y.indexOf(x) >= 0) return 2;
+  let c = 0;
+  for (let i = 0; i < x.length - 1; i++) { if (y.indexOf(x.slice(i, i + 2)) >= 0) c++; }
+  return c >= 2 ? 1 : 0;
+}
+function reconcileBank(txs){
+  const ledger = ledgerSorted().map(row => ({ row, used: false, status: '', match: null }));
+  const bank = (txs || []).map(tx => ({ tx, used: false }));
+  const rowType = l => (l.row.type === '지출' ? '지출' : '수입');
+  ledger.forEach(l => {
+    const cands = bank.filter(b => !b.used && b.tx.date === l.row.date && b.tx.amount === (Number(l.row.amount) || 0) && b.tx.type === rowType(l));
+    if (cands.length) {
+      cands.sort((a, b) => noteSim(b.tx.note, l.row.bankNote) - noteSim(a.tx.note, l.row.bankNote));
+      const pick = cands[0]; pick.used = true; l.used = true; l.status = 'match'; l.match = pick.tx;
+    }
+  });
+  ledger.filter(l => !l.used).forEach(l => {
+    const cands = bank.filter(b => !b.used && b.tx.date === l.row.date && b.tx.type === rowType(l));
+    if (cands.length) {
+      cands.sort((a, b) => noteSim(b.tx.note, l.row.bankNote) - noteSim(a.tx.note, l.row.bankNote));
+      const pick = cands[0]; pick.used = true; l.used = true; l.status = 'amount_diff'; l.match = pick.tx;
+    }
+  });
+  ledger.filter(l => !l.used).forEach(l => { l.status = 'ledger_only'; });
+  const bankOnly = bank.filter(b => !b.used);
+  const matched = ledger.filter(l => l.status === 'match'), diffs = ledger.filter(l => l.status === 'amount_diff'), ledgerOnly = ledger.filter(l => l.status === 'ledger_only');
+  return {
+    fileName: ui.bankReconFile || '',
+    ledgerCount: ledger.length, bankCount: bank.length,
+    counts: { match: matched.length, amount_diff: diffs.length, ledger_only: ledgerOnly.length, bank_only: bankOnly.length },
+    matched: matched.map(l => ({ rowId: l.row.id, date: l.row.date, type: l.row.type, amount: Number(l.row.amount) || 0, note: l.match.note })),
+    diffs: diffs.map(l => ({ rowId: l.row.id, date: l.row.date, type: l.row.type, ledgerAmount: Number(l.row.amount) || 0, bankAmount: l.match.amount, ledgerNote: l.row.bankNote, bankNote: l.match.note })),
+    ledgerOnly: ledgerOnly.map(l => ({ rowId: l.row.id, date: l.row.date, type: l.row.type, amount: Number(l.row.amount) || 0, note: l.row.bankNote, receiptNo: l.row.receiptNo || '' })),
+    bankOnly: bankOnly.map(b => ({ date: b.tx.date, type: b.tx.type, amount: b.tx.amount, note: b.tx.note }))
+  };
 }
 function lateItems(){
   const items = [];
@@ -669,7 +1252,7 @@ function buildPlanBlock(ev){
   L.push('장소: ' + (ev.place || ''));
   L.push('예산: ' + fmtNum(ev.budgetPlanned || 0));
   L.push('진행률(%): ' + (Number(ev.progressPct) || 0));
-  L.push('사업 내용: ' + (ev.purpose || ''));
+  L.push('사업 내용(목적 및 취지): ' + (ev.purpose || ''));
   return L.join('\n');
 }
 function buildApprovalText(ev, doc){
@@ -698,7 +1281,7 @@ function buildNotice(ev){
 }
 
 /* ============================ 마스킹(공유용) ============================ */
-const PHONE_RE = /0\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}/g;
+const PHONE_RE = /(?<!\d)0\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}(?!\d)/g;
 function maskPhoneStr(s){
   return String(s == null ? '' : s).replace(PHONE_RE, m => { const d = m.replace(/\D/g, ''); return d.slice(0, 3) + '-****-' + d.slice(-4); });
 }
@@ -736,13 +1319,48 @@ function currentRole(){
   if (c.configured && c.role) return c.role;
   return 'local';
 }
+function roleSelKey(r){
+  if (r === 'president' || r === 'admin') return 'admin';
+  if (r === 'treasurer' || r === 'editor') return 'editor';
+  if (r === 'professor' || r === 'viewer') return 'viewer';
+  if (r === 'vice_president') return 'vice_president';
+  if (r === 'delegate') return 'delegate';
+  return 'pending';
+}
+const MEMBER_ROLE_OPTS = [
+  { v: 'admin', label: '회장 (관리자)' },
+  { v: 'editor', label: '총무부장 (편집자)' },
+  { v: 'vice_president', label: '부회장' },
+  { v: 'viewer', label: '교수님 (읽기 전용)' },
+  { v: 'delegate', label: '대의원' },
+  { v: 'pending', label: '승인 대기' }
+];
+const VALID_ROLES = ['president','treasurer','vice_president','professor','delegate','pending','admin','editor','viewer'];
+const SIM_ROLE_BTNS = [
+  { k: 'admin', label: '🏛 회장' },
+  { k: 'editor', label: '💰 총무부장' },
+  { k: 'vice_president', label: '🤝 부회장' },
+  { k: 'viewer', label: '🎓 교수님' },
+  { k: 'delegate', label: '🔍 대의원' },
+  { k: 'pending', label: '⏳ 승인대기' }
+];
 function roleMeta(r){ return ROLE_META[r || currentRole()] || ROLE_META.local; }
-/* local·admin = 전부 허용 / editor = 보기·편집·코멘트 / viewer = 보기·코멘트 / pending = 없음 */
+/* v1.2.0 5개 역할 프리셋: president(회장) · treasurer(총무부장) · vice_president(부회장) · professor(교수님) · delegate(대의원) (+pending)
+   하위 호환: admin→president, editor→treasurer, viewer→professor */
+function canonRole(r){
+  if (r === 'admin') return 'president';
+  if (r === 'editor') return 'treasurer';
+  if (r === 'viewer') return 'professor';
+  return r;
+}
+function roleMetaCanon(r){ const cr = canonRole(r); return ROLE_META[cr] || ROLE_META.local; }
+/* local·president = 전부 / treasurer = 보기·편집·의견·감사 / vice_president·professor = 보기·의견 / delegate = 보기·의견·감사 / pending = 없음 */
 function perm(what){
-  const r = currentRole();
-  if (r === 'local' || r === 'admin') return true;
-  if (r === 'editor') return what === 'view' || what === 'edit' || what === 'comment';
-  if (r === 'viewer') return what === 'view' || what === 'comment';
+  const r = canonRole(currentRole());
+  if (r === 'local' || r === 'president') return true;
+  if (r === 'treasurer') return what === 'view' || what === 'edit' || what === 'comment' || what === 'audit';
+  if (r === 'vice_president' || r === 'professor') return what === 'view' || what === 'comment';
+  if (r === 'delegate') return what === 'view' || what === 'comment' || what === 'audit';
   return false;
 }
 function canEdit(){ return perm('edit'); }
@@ -753,7 +1371,7 @@ function guard(what, msg){
   toast(msg || ('권한이 없습니다 — ' + roleMeta().label + ' 권한으로는 할 수 없습니다'));
   return false;
 }
-function viewerMaskOn(){ return currentRole() === 'viewer' && collabState().autoMask !== false; }
+function viewerMaskOn(){ return canonRole(currentRole()) === 'professor' && collabState().autoMask !== false; }
 function effectiveMask(){ return !!(st && st.settings && (st.settings.maskView || viewerMaskOn())); }
 function mv(s){ return effectiveMask() ? maskText(s) : s; }
 function readOnlyBanner(){
@@ -905,8 +1523,20 @@ function receiptFormHTML(r, ev){
     '</div>' +
     '<div class="sub">영수증 필수 항목 (' + reqFields.length + ') <button class="btn sm" onclick="App.checkAllReq(\'' + r.id + '\')">전체 체크</button></div>' +
     '<div class="row">' + reqFields.map(f => '<label class="checkline" style="width:auto"><input type="checkbox" ' + (r.requiredFields && r.requiredFields[f] ? 'checked' : '') + ' onchange="App.toggleReqField(\'' + r.id + '\',\'' + f + '\')"><span>' + esc(f) + '</span></label>').join('') + '</div>' +
-    '<div class="sub">영수증 사진(기기 안에서만 확인)</div>' +
-    '<div class="row"><button class="btn sm" onclick="App.pickPhoto(\'' + r.id + '\')">📷 사진 고르기</button>' + (r.photoThumb ? '<img src="' + r.photoThumb + '" style="height:46px;border-radius:6px" alt="영수증 사진">' : '<span class="muted small">사진을 넣으면 잘림·흐림을 배지로 알려 드립니다</span>') + '</div>' +
+    '<div class="sub">영수증 사진 · 보조 증빙 (최대 2장 나란히 · 기기 안에서만 확인)</div>' +
+    '<div class="photo-slots">' +
+      '<div class="photo-slot" data-photo-slot="1">' +
+        '<div class="photo-slot-head"><b>1 · 영수증 사진</b><button class="btn sm" onclick="App.pickPhotoSlot(\'' + r.id + '\',1)">📷 고르기</button></div>' +
+        (r.photoThumb ? '<img src="' + r.photoThumb + '" class="photo-thumb" alt="영수증 사진 1">' : '<div class="photo-empty">사진 없음</div>') +
+        '<input type="text" placeholder="캡션 1 (예: 배달시 영수증)" data-ent="rc" data-id="' + r.id + '" data-field="caption1" value="' + esc(r.caption1 || '') + '" oninput="App.onRcInput(this)" aria-label="사진 1 캡션">' +
+      '</div>' +
+      '<div class="photo-slot" data-photo-slot="2">' +
+        '<div class="photo-slot-head"><b>2 · 보조 증빙</b><button class="btn sm" onclick="App.pickPhotoSlot(\'' + r.id + '\',2)">📷 고르기</button></div>' +
+        (r.photo2Thumb ? '<img src="' + r.photo2Thumb + '" class="photo-thumb" alt="보조 증빙 사진 2">' : '<div class="photo-empty">카드전표·배달주문서·전자영수증</div>') +
+        '<input type="text" placeholder="캡션 2 (예: 모바일 영수증)" data-ent="rc" data-id="' + r.id + '" data-field="caption2" value="' + esc(r.caption2 || '') + '" oninput="App.onRcInput(this)" aria-label="사진 2 캡션">' +
+      '</div>' +
+    '</div>' +
+    '<div class="tiny muted" id="photoCheckNote">' + (r.photoCheck ? (r.photoCheck.edge ? '🔴 사진 잘림 — 다시 촬영' : r.photoCheck.blur ? '🟡 사진 흐림 — 전자영수증 추가 첨부 권장' : '🟢 사진 상태 양호') : '사진을 넣으면 잘림·흐림을 배지로 알려 드립니다') + '</div>' +
     '<div class="sub">감사 사전 점검</div>' +
     '<div data-live="rcBadges:' + r.id + '">' + badgeLines(checkReceipt(r, ev)) + '</div>' +
   '</div>';
@@ -945,6 +1575,7 @@ function viewWorkspace(){
   '</div>';
 
   // ① 기획안
+  const aiKwVal = (ui.aiKeywords && ui.aiKeywords[ev.id]) || '';
   html += '<details class="step" ' + stepAttr('plan') + '><summary><span class="num">1</span><span class="name">기획안</span>' +
     (plan ? badge(evalDoc(ev, plan).tone, evalDoc(ev, plan).label) : badge('gray', '미작성')) +
     '<span class="sumline">' + (plan && plan.submittedAt ? fmtMD(plan.submittedAt) + ' 발신' : '발신 전') + ' · 기한 ' + fmtMD(s.planDeadline) + '</span><span class="chev">▾</span></summary><div class="body">' +
@@ -953,7 +1584,20 @@ function viewWorkspace(){
       '<label class="f"><span>행사 장소</span><input type="text" data-ent="ev" data-id="' + ev.id + '" data-field="place" value="' + esc(mv(ev.place || '')) + '"' + ro + ' oninput="App.onFieldInput(this)"></label>' +
       '<label class="f"><span>대상 인원</span><input type="text" data-ent="ev" data-id="' + ev.id + '" data-field="audience" value="' + esc(mv(ev.audience || '')) + '"' + ro + ' oninput="App.onFieldInput(this)"></label>' +
     '</div>' +
-    '<label class="f" style="margin-top:6px"><span>목적 및 취지</span><textarea data-ent="ev" data-id="' + ev.id + '" data-field="purpose"' + ro + ' oninput="App.onFieldInput(this)" rows="2">' + esc(mv(ev.purpose || '')) + '</textarea></label>' +
+    '<div class="grid3" style="margin-top:6px">' +
+      '<label class="f"><span>시작일</span><input type="date" data-ent="ev" data-id="' + ev.id + '" data-field="startDate" value="' + (ev.startDate || '') + '"' + ro + ' onchange="App.onFieldChange(this)"></label>' +
+      '<label class="f"><span>종료일</span><input type="date" data-ent="ev" data-id="' + ev.id + '" data-field="endDate" value="' + (ev.endDate || '') + '"' + ro + ' onchange="App.onFieldChange(this)"></label>' +
+      '<label class="f"><span>예산 (원)</span><input type="number" inputmode="numeric" data-ent="ev" data-id="' + ev.id + '" data-field="budgetPlanned" value="' + (Number(ev.budgetPlanned) || 0) + '"' + ro + ' oninput="App.onFieldInput(this)"></label>' +
+    '</div>' +
+    '<div class="sub">✨ 목적 및 취지 추천글 (BYO Gemini · 오프라인 템플릿 · 프롬프트 복사)</div>' +
+    '<div class="row ai-plan-bar" style="margin-bottom:6px">' +
+      '<button class="btn sm primary" id="btnAiPlanGemini" onclick="App.aiPlanGemini()"' + ro + '>✨ Gemini 추천글 생성</button>' +
+      '<button class="btn sm" id="btnAiPlanTemplate" onclick="App.aiPlanTemplate()"' + ro + '>📝 기본 템플릿 채우기</button>' +
+      '<button class="btn sm" id="btnAiPlanPrompt" onclick="App.aiPlanPromptCopy()">📋 AI 프롬프트 복사</button>' +
+      '<input type="text" id="aiPlanKeywords" placeholder="키워드 (선택 · 예: 친목, 지역상권)" value="' + esc(aiKwVal) + '"' + ro + ' oninput="App.onAiKeywords(this)">' +
+    '</div>' +
+    '<div id="aiPlanBox" class="ai-plan-box hidden"></div>' +
+    '<label class="f" style="margin-top:6px"><span>목적 및 취지 (K-YOULIFE 사업 내용)</span><textarea id="wsPurpose" data-ent="ev" data-id="' + ev.id + '" data-field="purpose"' + ro + ' oninput="App.onFieldInput(this)" rows="5" placeholder="도입 1~2문장 + 1. 핵심목적 ... 4.">' + esc(mv(ev.purpose || '')) + '</textarea></label>' +
     (plan ? '<div class="row" style="margin-top:6px"><button class="btn sm" data-copy="doc:' + plan.id + '">📋 기획안 복사</button></div>' : '') +
     '</div></details>';
 
@@ -994,6 +1638,8 @@ function viewWorkspace(){
     const row = st.ledger.find(l => l.receiptId === r.id);
     const signDue = receiptSignDeadline(r);
     const cb = checkReceipt(r, ev);
+    const kyDoneR = isKYoulifeDoneReceipt(r);
+    const kyR = kYoulifeState(r.paidDate, kyDoneR);
     html += '<div class="group" data-receipt-id="' + r.id + '">' +
       '<div class="row nowrap"><span class="badge blue mono">' + esc(r.receiptNo || '번호 없음') + '</span>' +
         '<b class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(mv(r.merchant || '(구매처 없음)')) + '</b>' +
@@ -1001,6 +1647,10 @@ function viewWorkspace(){
         (canEdit() ? '<button class="btn sm" onclick="App.editReceipt(\'' + r.id + '\')">✎</button>' : '') + '</div>' +
       '<div class="meta">' + (r.paidDate || '') + ' · ' + esc(r.payType || '') + ' · ' + esc(r.receiptKind || '') + ' · 서명 ' + (r.signedAt ? '완료 ' + r.signedAt : '남음(기한 ' + fmtMD(signDue) + ')') + ' · 장부 ' + (r.ledgerEntered ? '입력됨' : '미입력') + (r.specialNote ? ' · 특이사항 *' : '') + '</div>' +
       badgeLines(cb) +
+      '<div class="row ky-receipt-row" data-ky-receipt="' + r.id + '" style="margin-top:4px">' +
+        (canEdit() ? '<button class="ky-chk' + (kyDoneR ? ' on' : '') + '" data-ky-receipt-toggle="' + r.id + '" onclick="App.toggleKYoulifeReceipt(\'' + r.id + '\')" title="K-YOULIFE 입력 완료 1탭">' + (kyDoneR ? '☑' : '☐') + '</button><span class="tiny muted">K-YOULIFE 입력 완료 1탭</span>' : '') +
+        '<span class="badge ' + kyR.tone + '" data-ky-receipt-badge="' + r.id + '">' + esc(kyR.text) + '</span>' +
+      '</div>' +
       '<div class="row" style="margin-top:4px">' +
         (row ? '<button class="btn sm" data-copy="ledger:' + row.id + '">📋 전자장부 복사</button>' : '') +
         '<button class="btn sm" onclick="App.openPrint(\'' + r.id + '\')">🖨 A4 인쇄/PDF</button>' +
@@ -1111,6 +1761,271 @@ function viewTasks(){
 
 /* ---------- 감사 ---------- */
 function nextAudit(){ const today = todayStr(); const arr = st.audits.slice().sort((a, b) => a.submitDate.localeCompare(b.submitDate)); return arr.find(a => a.resultDate >= today) || null; }
+
+/* ---------- v1.2.0 전자장부 요약 · 회비 현황 · 수입 입력 · 통장 CSV 대조 ---------- */
+function bankReconHTML(){
+  const rc = ui.bankRecon;
+  if (!rc) return '';
+  const c = rc.counts;
+  let h = '<div class="bank-recon" id="bankReconBox">' +
+    '<div class="row recon-badges">' +
+      '<span class="badge green" data-recon-count="match">🟢 일치 ' + c.match + '</span>' +
+      '<span class="badge yellow" data-recon-count="amount_diff">🟡 금액 차이 ' + c.amount_diff + '</span>' +
+      '<span class="badge red" data-recon-count="bank_only">🔴 통장에만 있음(누락 의심) ' + c.bank_only + '</span>' +
+      '<span class="badge gray" data-recon-count="ledger_only">⚪ 장부에만 있음 ' + c.ledger_only + '</span>' +
+    '</div>' +
+    '<div class="tiny muted">📄 ' + esc(rc.fileName || '통장 CSV') + ' · 장부 ' + rc.ledgerCount + '행 / 통장 ' + rc.bankCount + '건 · 읽기 전용 비교(장부는 바뀌지 않음)</div>';
+  if (rc.diffs.length) {
+    h += '<div class="sub">🟡 금액 차이</div>' + rc.diffs.map(d => '<div class="tiny warn-line">' + esc(d.date) + ' ' + esc(d.type) + ' · 통장 \'' + esc(mv(d.bankNote) || '(적요 없음)') + '\' — 장부 ' + fmtNum(d.ledgerAmount) + '원 / 통장 ' + fmtNum(d.bankAmount) + '원</div>').join('');
+  }
+  if (rc.bankOnly.length) {
+    h += '<div class="sub">🔴 통장에만 있음 (누락 의심)</div>' + rc.bankOnly.map(b => '<div class="tiny bad-line">' + esc(b.date) + ' ' + esc(b.type) + ' ' + fmtNum(b.amount) + '원 · ' + esc(mv(b.note) || '(적요 없음)') + ' — 장부에 없음</div>').join('');
+  }
+  if (rc.ledgerOnly.length) {
+    h += '<div class="sub">⚪ 장부에만 있음</div>' + rc.ledgerOnly.map(l => '<div class="tiny muted">' + esc(l.date) + ' ' + esc(l.type) + ' ' + fmtNum(l.amount) + '원 · ' + esc(mv(l.note)) + (l.receiptNo && String(l.note || '').indexOf(l.receiptNo) < 0 ? ' (' + esc(l.receiptNo) + ')' : '') + ' — 통장에서 찾지 못함</div>').join('');
+  }
+  h += '</div>';
+  return h;
+}
+function ledgerSummaryHTML(){
+  const lt = ledgerTotals();
+  const ltTone = lt.bankMatch === null ? 'gray' : lt.bankMatch ? 'green' : 'red';
+  const ltText = lt.bankMatch === null ? '통장 잔액 미입력' : lt.bankMatch ? '통장 잔액과 일치' : '통장 잔액과 불일치';
+  let h = '<div class="card" id="ledgerCard">' +
+    '<div class="row" style="margin-bottom:4px"><b>📒 전자장부 요약</b>' +
+      badge('blue', '수입 ' + fmtNum(lt.income)) + badge('red', '지출 ' + fmtNum(lt.expense)) + badge('green', '잔액 ' + fmtNum(lt.balance)) + badge(ltTone, ltText) + badge('gray', lt.rows + '행') +
+    '</div>' +
+    '<div class="row csv-btn-row" style="margin:6px 0">' +
+      (canEdit() ? '<button class="btn sm primary" id="btnExportCsv" onclick="App.exportCsv(false)">📊 엑셀(CSV) 내보내기</button>' : '') +
+      '<button class="btn sm" id="btnExportCsvMasked" onclick="App.exportCsv(true)">🔒 마스킹 엑셀(CSV) 내보내기</button>' +
+      '<button class="btn sm" id="btnExportBudgetCsv" onclick="App.exportBudgetCsv()">📊 예산 배분표 CSV</button>' +
+    '</div>' +
+    '<div class="row">' +
+      '<button class="btn sm" id="btnBankCsv" onclick="App.pickBankCsv()">🏦 통장 CSV 불러오기</button>' +
+      '<span class="tiny muted">은행 CSV(거래일·적요·입금·출금·잔액)를 장부와 1:1 대조합니다.</span>' +
+    '</div>' +
+    bankReconHTML() +
+    '</div>';
+  h += kYoulifeCardHTML();
+  h += duesCardHTML();
+  h += specialBudgetCardHTML();
+  h += allocationCardHTML();
+  h += presetEventsCardHTML();
+  h += incomeFormHTML();
+  h += ledgerListHTML();
+  return h;
+}
+function kYoulifeCardHTML(){
+  const s = kYoulifeSummary();
+  const chipTone = s.urgentCount ? (s.red ? 'red' : 'yellow') : 'green';
+  const n = Number(st.rulepack.deadlines.ledger_entry.count) || 7;
+  let h = '<div class="card tight" id="kyCard">' +
+    '<div class="row"><b>⏰ K-YOULIFE 입력 마감 신호등</b>' +
+      '<span class="badge ' + chipTone + '" id="kySummaryChip">입력 대기 ' + s.pendingCount + '건 · 임박/초과 ' + s.urgentCount + '건</span>' +
+      '<span class="badge green" id="kyGreenChip">🟢 여유 ' + s.green + '</span>' +
+      '<span class="badge yellow" id="kyYellowChip">🟡 임박 ' + s.yellow + '</span>' +
+      '<span class="badge red" id="kyRedChip">🔴 초과 ' + s.red + '</span>' +
+      '<span class="badge gray" id="kyDoneChip">☑ 완료 ' + s.done + '</span>' +
+      (canAdmin() ? '<label class="tiny muted" style="display:inline-flex;align-items:center;gap:3px">마감 <input type="number" id="kyBizDaysInput" min="1" max="30" value="' + n + '" style="width:52px;padding:2px 4px;font-size:12px" oninput="App.setKyDeadlineDays(this)"> 영업일 23:29</label>' : '') +
+    '</div>' +
+    '<div class="tiny muted" style="margin-top:2px" id="kyRuleNote">거래일 포함 ' + n + '영업일 23:29 마감 (주말·공휴일 제외 · 규칙팩에서 변경 시 즉시 재계산) · 모든 수입·지출(전자장부 행·영수증) 적용</div>';
+  const pending = s.items.filter(x => !x.done);
+  if (!s.items.length) h += '<div class="muted small" style="margin-top:4px">장부 항목이 없습니다.</div>';
+  else if (!pending.length) h += '<div class="ok-line" style="margin-top:4px">✓ 입력 대기 항목이 없습니다 — 모두 완료</div>';
+  else {
+    h += '<details class="fold" id="kyFold"' + foldAttr('kyfold') + '><summary>입력 대기 목록 (' + pending.length + '건 · 급한 순)</summary><div class="body">';
+    const order = { over: 0, today: 1, soon: 2, ok: 3, none: 4 };
+    pending.slice().sort((a, b) => (order[a.state] - order[b.state]) || String(a.deadline || '').localeCompare(String(b.deadline || '')) || ((Number(a.row.seq) || 0) - (Number(b.row.seq) || 0))).forEach(it => {
+      const r = it.row;
+      h += '<div class="ky-item" data-ky-item="' + esc(r.id) + '">' +
+        (canEdit() ? '<button class="ky-chk" data-ky-toggle="' + esc(r.id) + '" onclick="App.toggleKYoulife(\'' + esc(r.id) + '\')" title="K-YOULIFE 입력 완료 1탭">☐</button>' : '') +
+        '<span class="badge ' + it.tone + '" data-ky-item-badge="' + esc(r.id) + '">' + esc(it.text) + '</span>' +
+        '<span class="grow tiny muted ky-item-note">' + esc(r.date || '') + ' · ' + esc(r.type || '') + ' · ' + esc(mv(r.bankNote || '')) + '</span>' +
+        '<b class="mono tiny">' + fmtNum(r.amount) + '</b>' +
+        '</div>';
+    });
+    h += '</div></details>';
+  }
+  h += '</div>';
+  return h;
+}
+function duesCardHTML(){
+  const ds = duesStatus();
+  let h = '<div class="card tight" id="duesCard">' +
+    '<div class="row"><b>💰 회비 현황</b>' +
+      '<span class="badge blue" id="duesTotalBadge">학생회비 ' + ds.totalCount + '건 · ' + fmtNum(ds.totalSum) + '원</span>' +
+      '<span class="badge ' + (ds.lateCount ? 'red' : 'gray') + '" id="duesLateBadge">기한미준수 ' + ds.lateCount + '건</span>' +
+      (ds.mismatchCount ? '<span class="badge yellow" id="duesMismatchBadge">🟡 예상 회비 불일치 ' + ds.mismatchCount + '건</span>' : '') +
+    '</div>' +
+    '<div class="tiny muted" style="margin-top:2px">학번별 건수·합계 · 기한미준수 건수 분리 표시 (개인정보 없음 · 학번 회비는 ④ 설정 → 규칙팩에서 수정)</div>';
+  if (!ds.groups.length) h += '<div class="muted small" style="margin-top:4px">아직 등록된 학생회비 수입이 없습니다.</div>';
+  ds.groups.forEach(g => {
+    h += '<div class="kv dues-row" data-cohort="' + esc(g.cohort) + '"><span>' + esc(g.cohort) + (g.amount !== null ? ' <span class="muted tiny">(' + fmtNum(g.amount) + '원/명)</span>' : '') + '</span>' +
+      '<b class="dues-val">' + g.count + '건 · ' + fmtNum(g.sum) + '원 · <span class="badge ' + (g.late ? 'red' : 'gray') + '">기한미준수 ' + g.late + '건</span>' + (g.mismatch ? ' <span class="badge yellow">🟡 ' + g.mismatch + '건</span>' : '') + '</b></div>';
+  });
+  h += '</div>';
+  return h;
+}
+function incomeFormHTML(){
+  if (!canEdit()) return '';
+  const cohorts = Object.keys(duesMap());
+  const cats = ['학생회비', '이자', '기타'];
+  return '<div class="group" id="incomeForm">' +
+    '<div class="row" style="margin-bottom:4px"><b>＋ 수입(회비) 입력</b><span class="tiny muted">입학년도 + 성명 → 학년·납부 회비·통장내역 자동 (인원수로 부부·다인 합산)</span></div>' +
+    '<div class="grid3">' +
+      '<label class="f"><span>거래일자</span><input type="date" id="inDate" value="' + todayStr() + '"></label>' +
+      '<label class="f"><span>구분</span><select id="inCategory" onchange="App.onIncomeDraft(\'category\')">' + cats.map(c => '<option>' + c + '</option>').join('') + '</select></label>' +
+      '<label class="f"><span>입학년도 (예: 2026 또는 26)</span><input type="text" id="inEntryYear" inputmode="numeric" placeholder="예: 2026 또는 26" oninput="App.onIncomeDraft(\'entry\')"></label>' +
+    '</div>' +
+    '<div class="grid3" style="margin-top:6px">' +
+      '<label class="f"><span>학번 (입학년도로 자동 선택)</span><select id="inCohort" onchange="App.onIncomeDraft(\'cohort\')"><option value="">(선택 없음)</option>' + cohorts.map(c => '<option value="' + esc(c) + '">' + esc(c) + ' · ' + fmtNum(duesMap()[c]) + '원</option>').join('') + '</select></label>' +
+      '<label class="f"><span>성명 (입금자명 · 선택 · 마스킹)</span><input type="text" id="inDepositor" placeholder="예: 홍길동" oninput="App.onIncomeDraft(\'name\')"></label>' +
+      '<label class="f"><span>인원수 (부부·다인 합산)</span><input type="number" id="inHeadcount" min="1" value="1" inputmode="numeric" oninput="App.onIncomeDraft(\'headcount\')"></label>' +
+    '</div>' +
+    '<div class="grid3" style="margin-top:6px">' +
+      '<label class="f"><span>납부 회비 (거래 금액 · 자동)</span><input type="number" id="inAmount" min="0" inputmode="numeric" placeholder="입학년도 입력 시 자동" oninput="App.onIncomeDraft(\'amount\')"></label>' +
+      '<label class="f"><span>통장 내역 (적요 · 자동 제안)</span><input type="text" id="inBankNote" placeholder="예: 26학번 홍길동 학생회비 납부" oninput="App.onIncomeDraft(\'bank\')"></label>' +
+      '<label class="f"><span>특이사항 (선택)</span><input type="text" id="inMemo" placeholder="예: 부부 합산 입금"></label>' +
+    '</div>' +
+    '<div class="row" style="margin-top:6px">' +
+      '<span id="inGrade" class="badge gray" data-grade="">학년 —</span>' +
+      '<span id="inExpected" class="badge gray" data-expected="">예상 회비 — (입학년도 입력)</span>' +
+      '<span id="inWarn" class="badge yellow hidden" data-warn="none">🟡 불일치</span>' +
+      '<span class="spacer"></span>' +
+      '<label class="checkline" style="border:0;padding:0"><input type="checkbox" id="inLate"><span>기한미준수</span></label>' +
+      '<button class="btn sm primary" id="btnAddIncome" onclick="App.addIncome()">＋ 수입 등록</button>' +
+    '</div>' +
+    '<div class="tiny muted" style="margin-top:4px">예: 입학년도 26 · 성명 홍길동 → 1학년 · 150,000원 · 통장내역 "26학번 홍길동 학생회비 납부" 자동. 인원 2명이면 300,000원. 금액은 수동으로 덮어쓸 수 있고 예상과 다르면 🟡 경고 배지가 뜹니다.</div>' +
+    '</div>';
+}
+function specialBudgetCardHTML(){
+  const sb = specialBudgets(), total = specialBudgetTotal(), bs = budgetSummary();
+  const ro = canAdmin() ? '' : ' disabled';
+  let h = '<div class="card" id="specialBudgetCard">' +
+    '<div class="row"><b>🎁 특별예산 편성</b>' +
+      '<span class="badge blue" id="specialBudgetTotalBadge">특별예산 합계 ' + fmtNum(total) + '원</span>' +
+      '<span class="spacer"></span><span class="tiny muted">목적명 · 인원/수량 · 단가 → 금액 자동</span></div>';
+  if (!sb.length) h += '<div class="muted small" style="margin-top:4px">등록된 특별예산이 없습니다.</div>';
+  sb.forEach((b, i) => {
+    h += '<div class="row special-row" data-sb-index="' + i + '" style="margin-top:4px">' +
+      '<input type="text" data-sb="name" data-i="' + i + '" value="' + esc(b.name || '') + '" placeholder="목적명 (예: 과티 제작·배부)"' + ro + ' oninput="App.onSpecialBudget(this)">' +
+      '<input type="number" class="sb-count" data-sb="count" data-i="' + i + '" value="' + (Number(b.count) || 0) + '" min="0" inputmode="numeric" placeholder="수량"' + ro + ' oninput="App.onSpecialBudget(this)" aria-label="인원/수량">' +
+      '<span class="muted small">×</span>' +
+      '<input type="number" class="sb-unit" data-sb="unit" data-i="' + i + '" value="' + (Number(b.unit) || 0) + '" min="0" inputmode="numeric" placeholder="단가"' + ro + ' oninput="App.onSpecialBudget(this)" aria-label="단가">' +
+      '<span class="muted small">원</span>' +
+      '<b class="sb-amt mono" data-sb-amt="' + i + '">' + fmtNum(specialBudgetAmount(b)) + '원</b>' +
+      (canAdmin() ? '<button class="btn sm ghost" onclick="App.delSpecialBudget(' + i + ')">✕</button>' : '') +
+      '</div>';
+  });
+  if (canAdmin()) h += '<div class="row" style="margin-top:4px"><button class="btn sm" id="btnAddSpecialBudget" onclick="App.addSpecialBudget()">＋ 특별예산 추가</button></div>';
+  h += '<div class="total-line" id="generalAvailLine" style="margin-top:6px"><span>총 가용 예산 ' + fmtNum(bs.totalAvailable) + ' − 특별예산 ' + fmtNum(bs.special) + ' =</span><b>특별예산 제외 일반 행사 배분 가능액 ' + fmtNum(bs.generalAvailable) + '원</b></div>' +
+    '<div class="tiny muted">총 가용 예산 = 이월금 + 올해 수납액(전자장부 수입 합계). 특별예산을 먼저 떼어 낸 뒤 주요 행사에 배분합니다.</div>' +
+    '</div>';
+  return h;
+}
+function allocationCardHTML(){
+  ensureFreshmanCohort(fiscalYear());
+  const al = duesAllocation(), bs = budgetSummary(), bp = budgetPlan();
+  const fy = fiscalYear(), sy = studyYears();
+  const editRo = canEdit() ? '' : ' disabled';
+  const adminRo = canAdmin() ? '' : ' disabled';
+  const years = [];
+  const y0 = Math.min(2024, fy - 1), y1 = Math.max(2030, fy + 4);
+  for (let y = y0; y <= y1; y++) years.push(y);
+  let h = '<div class="card" id="allocationCard">' +
+    '<div class="row"><b>🎓 학번별 회비 · 연간 배분 계산기</b>' +
+      '<span class="badge blue" id="annualTotalBadge">총 연간 가용액 ' + fmtNum(al.annualTotal) + '원</span>' +
+    '</div>' +
+    '<div class="row" style="margin-top:6px">' +
+      '<label class="f" style="max-width:150px;min-width:120px"><span>기준 학년도 (fiscalYear)</span><select id="fiscalYearSelect"' + adminRo + ' onchange="App.onFiscalYear(this)">' + years.map(y => '<option value="' + y + '"' + (y === fy ? ' selected' : '') + '>' + y + '학년도</option>').join('') + '</select></label>' +
+      '<label class="f" style="max-width:130px;min-width:100px"><span>재학년수 기준 (÷)</span><input type="number" id="studyYearsInput" min="1" max="10" value="' + sy + '"' + adminRo + ' oninput="App.onStudyYears(this)" onchange="App.onStudyYears(this)"></label>' +
+      '<div class="tiny muted grow" style="min-width:180px">학년 = 기준 학년도 − 입학년도 + 1 · <b>졸업(재학년수 ' + sy + ' 초과) 학번은 자동 배분 제외</b> · 신입생 학번(' + pad2(fy % 100) + '학번) 자동 추가(기본 회비 ' + fmtNum(Number(st.rulepack.defaultFreshmanDues) || 150000) + '원)</div>' +
+    '</div>' +
+    '<div class="alloc-row alloc-head"><span>학번 (학년)</span><span>1인 회비</span><span>인원 수</span><span>학번별 합계</span><span>연간 배분액</span></div>';
+  al.rows.forEach(r => {
+    h += '<div class="alloc-row' + (r.excluded ? ' alloc-excluded' : '') + '" data-alloc-cohort="' + esc(r.cohort) + '" data-excluded="' + (r.excluded ? '1' : '0') + '">' +
+      '<span class="alloc-name">' + esc(r.cohort) + ' <span class="' + (r.excluded ? 'badge red' : 'muted tiny') + ' alloc-grade" data-alloc-grade="' + esc(r.cohort) + '">' + (r.excluded ? esc(r.gradeLabel) : '(' + esc(r.gradeLabel) + ')') + '</span></span>' +
+      '<span class="tiny muted">' + fmtNum(r.fee) + '원</span>' +
+      '<input type="number" min="0" inputmode="numeric" data-alloc-hc="' + esc(r.cohort) + '" value="' + r.headcount + '"' + editRo + ' oninput="App.onHeadcount(this)" aria-label="' + esc(r.cohort) + ' 인원 수">' +
+      '<span data-alloc-total="' + esc(r.cohort) + '" class="mono">' + fmtNum(r.cohortTotal) + '원</span>' +
+      '<b data-alloc-annual="' + esc(r.cohort) + '" class="mono">' + (r.excluded ? '제외' : fmtNum(r.annual) + '원') + '</b>' +
+      '</div>';
+  });
+  h += '<div class="row" style="margin-top:6px">' +
+    '<label class="f" style="max-width:170px"><span>이월금 (원)</span><input type="number" id="carryoverInput" min="0" inputmode="numeric" value="' + (Number(bp.carryover) || 0) + '"' + editRo + ' oninput="App.onCarryover(this)"></label>' +
+    '<div class="grow" id="budgetSummaryLine" style="font-size:13px">이월금 ' + fmtNum(bs.carryover) + ' + 올해 수납액 ' + fmtNum(bs.income) + ' − 특별예산 ' + fmtNum(bs.special) + ' = <b>' + fmtNum(bs.generalAvailable) + '원</b></div>' +
+    '</div>' +
+    '<div class="tiny muted" style="margin-top:3px">올해 수납액 = 전자장부 수입 합계(' + fmtNum(bs.income) + '원, 자동) · 특별예산 = 특별예산 편성 합계 · 이 값이 주요 행사 배분에 쓸 수 있는 가용 예산입니다.</div>' +
+    '</div>';
+  return h;
+}
+function presetEventsCardHTML(){
+  const pb = presetBudgetRows(), bs = budgetSummary();
+  const remaining = bs.generalAvailable - pb.allocatedTotal;
+  const editRo = canEdit() ? '' : ' disabled';
+  let h = '<div class="card" id="presetEventsCard">' +
+    '<div class="row"><b>🎯 주요 행사 ' + pb.rows.length + '종 예산 배분표</b>' +
+      '<span class="badge blue" id="presetAllocBadge">배정 합계 ' + fmtNum(pb.allocatedTotal) + '원</span>' +
+      '<span class="badge ' + (remaining < 0 ? 'red' : 'green') + '" id="presetRemainBadge">가용 예산 잔여 ' + fmtNum(remaining) + '원</span>' +
+    '</div>' +
+    '<div class="tiny muted" style="margin-top:2px">행사별 배정 예산을 입력하면 배정 합계 vs 가용 예산 잔여액이 실시간 반영됩니다. 집행은 전자장부 지출과 자동 연동됩니다.</div>';
+  pb.rows.forEach(r => {
+    h += '<div class="preset-row" data-preset-name="' + esc(r.name) + '">' +
+      '<div class="row nowrap"><b class="grow preset-name">' + esc(r.name) + '</b>' +
+        (canEdit() ? (r.hasEvent
+          ? '<button class="btn sm" data-preset-open="' + esc(r.name) + '" onclick="App.openPresetEvent(this.dataset.presetOpen)">행사 열기 ›</button>'
+          : '<button class="btn sm primary" data-preset-add="' + esc(r.name) + '" onclick="App.addPresetEvent(this.dataset.presetAdd)">＋ 행사 추가</button>') : '') +
+      '</div>' +
+      '<div class="preset-fields">' +
+        '<label class="f"><span>배정 예산 (원)</span><input type="number" min="0" inputmode="numeric" data-preset-alloc="' + esc(r.name) + '" value="' + (r.allocated || 0) + '"' + editRo + ' oninput="App.onPresetAlloc(this)" aria-label="' + esc(r.name) + ' 배정 예산"></label>' +
+        '<div class="preset-stat"><span class="muted tiny">집행(전자장부 지출)</span><b class="mono" data-preset-spent="' + esc(r.name) + '">' + fmtNum(r.spent) + '원</b></div>' +
+        '<div class="preset-stat"><span class="muted tiny">잔액</span><b class="mono" data-preset-remain="' + esc(r.name) + '">' + fmtNum(r.remaining) + '원</b></div>' +
+      '</div>' +
+      '</div>';
+  });
+  h += '<div class="total-line" id="presetSummaryLine" style="margin-top:6px"><span>배정 합계 ' + fmtNum(pb.allocatedTotal) + '원 · 집행 ' + fmtNum(pb.spentTotal) + '원</span><b>가용 예산 잔여 ' + fmtNum(remaining) + '원</b></div>' +
+    '</div>';
+  return h;
+}
+function presetEventsEditorHTML(){
+  const list = presetEvents();
+  const ro = canAdmin() ? '' : ' disabled';
+  let h = '<div class="tiny muted" style="margin-bottom:4px">원클릭 행사 추가 버튼에 나오는 주요 행사 이름입니다. 자유롭게 고치고 추가·삭제하세요.</div>';
+  list.forEach((name, i) => {
+    h += '<div class="row preset-edit-row" data-preset-index="' + i + '" style="margin-bottom:4px">' +
+      '<input type="text" data-preset-name-input="' + i + '" value="' + esc(name) + '"' + ro + ' onchange="App.renamePresetEvent(this)" data-old-name="' + esc(name) + '">' +
+      (canAdmin() ? '<button class="btn sm ghost" onclick="App.delPresetEvent(' + i + ')">✕</button>' : '') +
+      '</div>';
+  });
+  if (canAdmin()) h += '<div class="row" style="margin-top:4px"><input type="text" id="newPresetName" placeholder="새 행사 이름 (예: 체육대회)"><button class="btn sm primary" id="btnAddPresetEvent" onclick="App.addPresetEventName()">＋ 행사 이름 추가</button></div>';
+  return h;
+}
+function ledgerListHTML(){
+  const rows = ledgerSorted();
+  if (!rows.length) return '';
+  let h = '<details class="fold" id="foldLedger"' + foldAttr('ledger') + '><summary>📒 전자장부 전체 보기 (' + rows.length + '행 · 행사명 · 통장내역 · 금액)</summary><div class="body">';
+  rows.forEach((r, i) => {
+    const mm = duesMismatch(r);
+    const kyDone = isKYoulifeDoneRow(r);
+    const ky = kYoulifeState(r.date, kyDone);
+    h += '<div class="ledger-row" data-ledger-id="' + esc(r.id) + '">' +
+      '<span class="muted tiny mono">' + (i + 1) + '</span>' +
+      '<span class="badge ' + (r.type === '수입' ? 'blue' : 'gray') + '">' + esc(r.type || '') + '</span>' +
+      '<span class="tiny muted mono">' + esc(r.date || '') + '</span>' +
+      (canEdit() ? '<button class="ky-chk' + (kyDone ? ' on' : '') + '" data-ky-ledger-toggle="' + esc(r.id) + '" onclick="App.toggleKYoulife(\'' + esc(r.id) + '\')" title="K-YOULIFE 입력 완료 1탭">' + (kyDone ? '☑' : '☐') + '</button>' : '') +
+      '<span class="grow small ledger-note">' + esc(mv(r.bankNote || '')) +
+        (r.cohort ? ' <span class="badge blue">' + esc(r.cohort) + (Number(r.headcount) > 1 ? ' ×' + Number(r.headcount) : '') + '</span>' : '') +
+        (r.lateFlag ? ' <span class="badge red">기한미준수</span>' : '') +
+        (mm ? ' <span class="badge yellow" data-dues-warn="' + esc(r.id) + '">🟡 예상 ' + fmtNum(mm.expected) + '원 불일치</span>' : '') +
+      '</span>' +
+      '<span class="badge ' + ky.tone + '" data-ky-badge="' + esc(r.id) + '">' + esc(ky.text) + '</span>' +
+      '<b class="mono small">' + fmtNum(r.amount) + '</b>' +
+      '</div>';
+  });
+  h += '</div></details>';
+  return h;
+}
+
 function viewAudit(){
   const sum = summarize();
   const rp = st.rulepack;
@@ -1118,6 +2033,8 @@ function viewAudit(){
   html += '<div class="card"><div class="row">' + badge(sum.lateWarn ? 'red' : 'green', '기한 미준수 ' + sum.lateCount + '건 / 기준 ' + sum.lateLimit + '건 초과') + (sum.lateWarn ? badge('red', '감사 판정 경고 위험 [R-29]') : badge('green', '경고 기준 아님 [R-29]')) + '</div>' +
     (sum.lateItems.length ? '<div class="sub">기한 미준수 내역</div>' + sum.lateItems.map(x => '<div class="kv"><span>' + esc(x.type) + ' · ' + esc(x.name) + '</span><b>' + esc(x.date) + ' <span class="muted">기한 ' + esc(x.deadline) + '</span></b></div>').join('') : '') +
     '<div class="tiny muted" style="margin-top:4px">발신 문서·영수증·장부 기한 미준수 ' + sum.lateLimit + '건 초과 시 감사 판정 ‘경고’ [사무 p.15]</div></div>';
+
+  html += ledgerSummaryHTML();
 
   const na = nextAudit();
   if (na) html += '<div class="card tight"><div class="row">' + badge('blue', '다음 감사') + '<b>' + esc(na.name) + '</b><span class="spacer"></span><b>' + ddayLabel(na.submitDate, holidayMap(rp)) + '</b><span class="muted small">자료 제출 ' + fmtFull(na.submitDate) + ' ' + na.submitStart + '</span></div></div>';
@@ -1134,7 +2051,7 @@ function viewAudit(){
 
   st.audits.slice().sort((a, b) => b.submitDate.localeCompare(a.submitDate)).forEach(a => {
     const rt = a.result === '우수' ? 'green' : a.result === '양호' ? 'blue' : a.result === '주의' ? 'yellow' : a.result === '경고' ? 'red' : 'gray';
-    const aro = canEdit() ? '' : ' disabled';
+    const aro = perm('audit') ? '' : ' disabled';
     html += '<div class="card" data-audit-id="' + a.id + '"><div class="row"><b>' + esc(a.name) + '</b>' + badge(rt, a.result || '예정') + '<span class="spacer"></span>' + (canDelete() ? '<button class="btn sm danger" onclick="App.deleteAudit(\'' + a.id + '\')">삭제</button>' : '') + '</div>' +
       '<ul class="timeline">' +
         '<li>감사 공고 <b>' + fmtFull(a.noticeDate) + '</b> <span class="muted">(자료 제출 7일 전 · 주말 포함)</span></li>' +
@@ -1150,6 +2067,9 @@ function viewAudit(){
       '</div>';
   });
 
+  // 💬 감사 의견 · 지적 코멘트 (대의원·교수님·부회장·총무부장·회장 모두 의견 가능 — 판정은 회장·총무부장·대의원)
+  html += auditCommentCardHTML();
+
   // 문서 제출 상태
   html += '<div class="card"><div class="sub">문서 제출 상태 — 인쇄 대상은 승인·미제출·기한미준수만 [R-36]</div>';
   if (!st.docs.length) html += '<div class="muted small">문서가 없습니다.</div>';
@@ -1164,10 +2084,43 @@ function viewAudit(){
   return html;
 }
 
+function auditComments(){ return (st.comments || []).filter(c => c.eventId === '__audit__'); }
+function auditCommentCardHTML(){
+  const cs = auditComments();
+  let h = '<div class="card" id="auditCommentsCard"><div class="row"><b>💬 감사 의견 · 지적 코멘트</b>' + badge('gray', '의견: 전 역할 · 감사 판정: 회장·총무부장·대의원') + '</div>';
+  if (!cs.length) h += '<div class="muted small" style="margin-top:4px">아직 감사 의견이 없습니다. 예: “영수증 12-14-01 재촬영 필요 · 예산안 변경 승인 확인”</div>';
+  cs.forEach(c => {
+    h += '<div class="comment-item" data-audit-comment="' + esc(c.id) + '"><div class="row nowrap"><b class="small">' + esc(c.author || '익명') + '</b>' + badge('gray', c.roleLabel || c.role || '') + '<span class="spacer"></span><span class="tiny muted mono">' + esc(c.createdAt || '') + '</span></div><div class="small" style="margin-top:2px">' + esc(c.text || '') + '</div></div>';
+  });
+  if (perm('comment')) {
+    h += '<div class="row" style="margin-top:6px;align-items:flex-start"><textarea id="auditCommentText" rows="2" placeholder="감사 의견·지적 (예: 영수증 1건 누락 의심 · 예산안 변경 승인 확인 필요)" style="flex:1;min-width:140px"></textarea><button class="btn sm primary" id="btnAddAuditComment" onclick="App.addAuditComment()">💬 감사 의견 남기기</button></div>';
+  }
+  h += '</div>';
+  return h;
+}
+
 /* ---------- 설정 ---------- */
 function ruleInput(label, path, value, type){
   const ro = canAdmin() ? '' : ' disabled';
   return '<label class="f"><span>' + esc(label) + '</span><input type="' + (type || 'text') + '" data-ent="rule" data-path="' + path + '" value="' + esc(value) + '"' + ro + ' oninput="App.onRuleInput(this)"></label>';
+}
+function duesCohortEditorHTML(){
+  const map = duesMap();
+  const keys = Object.keys(map);
+  const ro = canAdmin() ? '' : ' disabled';
+  let h = '<div class="tiny muted" style="margin-bottom:4px">학번 이름과 1인당 금액을 자유롭게 추가·수정·삭제할 수 있습니다. 다른 학과에서도 그대로 씁니다 (예: 26학번 150,000원 → 부부 2인 합산 300,000원).</div>';
+  if (!keys.length) h += '<div class="muted small">등록된 학번이 없습니다. 아래 ＋ 학번 추가로 만드세요.</div>';
+  keys.forEach(k => {
+    h += '<div class="row cohort-row" data-cohort-key="' + esc(k) + '" style="margin-bottom:4px">' +
+      '<input type="text" class="cohort-label" value="' + esc(k) + '" placeholder="예: 27학번"' + ro + ' onchange="App.renameCohort(this)" data-old-key="' + esc(k) + '">' +
+      '<input type="number" class="cohort-amount" value="' + (Number(map[k]) || 0) + '" min="0" inputmode="numeric"' + ro + ' oninput="App.setCohortAmount(this)" data-key="' + esc(k) + '" aria-label="' + esc(k) + ' 1인당 회비">' +
+      '<span class="muted small">원 / 1인</span>' +
+      (canAdmin() ? '<button class="btn sm ghost" data-cohort-del="' + esc(k) + '" onclick="App.delCohort(this.dataset.cohortDel)">✕</button>' : '') +
+      '</div>';
+  });
+  if (canAdmin()) h += '<div class="row" style="margin-top:4px"><input type="text" id="newCohortLabel" placeholder="새 학번 (예: 27학번)"><input type="number" id="newCohortAmount" placeholder="1인당 금액" min="0" inputmode="numeric" style="max-width:140px"><button class="btn sm primary" id="btnAddCohort" onclick="App.addCohort()">＋ 학번 추가</button></div>';
+  h += '<div class="tiny muted" id="duesCohortNote" style="margin-top:4px">현재 ' + keys.length + '개 학번 · ' + keys.map(k => esc(k) + ' ' + fmtNum(map[k]) + '원').join(' · ') + '</div>';
+  return h;
 }
 function viewSettings(){
   const rp = st.rulepack, hm = holidayMap(rp);
@@ -1198,6 +2151,13 @@ function viewSettings(){
       ruleInput('행사 사진 최대', 'documents.resultPhotos.event', rp.documents.resultPhotos.event, 'number') +
       ruleInput('물품 사진 최대', 'documents.resultPhotos.items', rp.documents.resultPhotos.items, 'number') +
     '</div>' +
+    '<div class="sub">💰 학번별 회비 (duesByCohort · 규칙팩 JSON과 함께 저장)</div>' +
+    duesCohortEditorHTML() +
+    '<div class="formrow" style="margin-top:6px">' + ruleInput('신입생 기본 회비 (defaultFreshmanDues)', 'defaultFreshmanDues', rp.defaultFreshmanDues, 'number') + ruleInput('재학년수 기준 (studyYears · 연간 배분 ÷)', 'studyYears', rp.studyYears, 'number') + '</div>' +
+    '<div class="sub">🎯 주요 행사 프리셋 (presetEvents · 원클릭 행사 추가)</div>' +
+    presetEventsEditorHTML() +
+    '<div class="sub">🎁 특별예산 편성 (specialBudgets)</div>' +
+    specialBudgetCardHTML() +
     '<div class="formrow">' + ruleInput('금지 매장 키워드 (쉼표)', 'receipts.forbiddenMerchantKeywords', (rp.receipts.forbiddenMerchantKeywords || []).join(', ')) + ruleInput('함께 확인할 마트 키워드', 'receipts.forbiddenWithMartKeyword', (rp.receipts.forbiddenWithMartKeyword || []).join(', ')) + '</div>' +
     '<div class="sub">감사 종류·시기</div>' + (rp.audit.kinds || []).map((k, i) => '<div class="formrow"><label class="f"><span>' + esc(k.name) + ' 시기</span><input type="text" data-ent="rule" data-path="audit.kinds.' + i + '.windows" value="' + esc((k.windows || []).join(', ')) + '" oninput="App.onRuleInput(this)"></label></div>').join('') +
     '<div class="row" style="margin-top:8px"><button class="btn sm" onclick="App.exportRulepack()">⬇ 규칙팩 JSON 내보내기</button>' + (canAdmin() ? '<button class="btn sm" onclick="App.importRulepack()">⬆ 규칙팩 JSON 가져오기</button><button class="btn sm" onclick="App.resetRulepack()">기본값 복원</button>' : '') + '</div>' +
@@ -1223,6 +2183,15 @@ function viewSettings(){
     (canEdit() ? '<button class="btn sm" onclick="App.addOrg()">＋ 조직도 항목 추가</button>' : '') +
     '</div></details>';
 
+  html += '<details class="fold" id="foldAi"><summary>✨ AI 추천글 (BYO Gemini · 내 키는 이 기기에만)</summary><div class="body">' +
+    '<div class="tiny muted">목적 및 취지 추천글의 <b>✨ Gemini 추천글 생성</b> 버튼에 쓰이는 개인 Gemini API 키입니다. 키는 <b>이 기기 localStorage에만</b> 저장되며 백업 JSON·저장소·팀 동기화에는 포함되지 않습니다(하드코딩 없음). 키가 없어도 오프라인 기본 템플릿·AI 프롬프트 복사로 사용할 수 있습니다.</div>' +
+    '<div class="row" style="margin-top:6px"><span class="badge ' + (getGeminiKey() ? 'green' : 'gray') + '" id="geminiKeyStatus">' + (getGeminiKey() ? '키 저장됨 (이 기기)' : '키 없음') + '</span></div>' +
+    (canEdit() ?
+      '<div class="row" style="margin-top:6px"><input type="password" id="geminiKeyInput" placeholder="' + (getGeminiKey() ? '저장됨 — 바꾸려면 새 키 입력' : 'Gemini API 키 입력 (Google AI Studio에서 발급)') + '" autocomplete="off" style="flex:1;min-width:160px"><button class="btn sm primary" id="btnSaveGeminiKey" onclick="App.saveGeminiKey()">💾 키 저장</button><button class="btn sm" id="btnClearGeminiKey" onclick="App.clearGeminiKey()">삭제</button></div>' +
+      '<div class="tiny muted" style="margin-top:4px">발급: Google AI Studio(aistudio.google.com) → API 키 만들기. 무료 한도 안에서 쓸 수 있으며, 키는 이 기기 밖으로는 Gemini 호출 때만 전달됩니다.</div>' :
+      '<div class="tiny muted" id="aiKeyReadOnlyNote">🔒 키 저장·삭제는 편집자·관리자만 할 수 있습니다.</div>') +
+    '</div></details>';
+
   html += '<details class="fold" id="foldBackup"><summary>💾 백업·복원 (JSON · 민감정보 분리)</summary><div class="body">' +
     (canAdmin() ?
     '<div class="kv"><span>통장 잔액 (대조용)</span><span style="display:flex;gap:6px;align-items:center"><input type="number" style="width:130px" placeholder="예: 2088646" data-ent="settings" data-f="bankBalance" value="' + (st.settings.bankBalance === null ? '' : st.settings.bankBalance) + '" oninput="App.onBankBalance(this)">' + '<span id="bankBadge" class="badge ' + (lt.bankMatch === null ? 'gray' : lt.bankMatch ? 'green' : 'red') + '">' + (lt.bankMatch === null ? '미입력' : lt.bankMatch ? '전자장부 합계와 일치' : '불일치') + '</span></span></div>' +
@@ -1231,6 +2200,14 @@ function viewSettings(){
       '<button class="btn sm" id="btnExportMasked" onclick="App.exportJSON(\'masked\')">⬇ 공유용 마스킹본 JSON</button>' +
       '<button class="btn sm" onclick="App.importJSON()">⬆ JSON 가져오기(복원)</button></div>' +
     '<div class="tiny muted" style="margin-top:4px">내부 원본 = 기기 보관용(계좌·연락처·실명 그대로) · 공유용 마스킹본 = 계좌 000-****-****-**, 연락처 010-****-5678, 이름 ○○○ 로 바꾼 사본.</div>' +
+    '<div class="sub">📊 전자장부 엑셀(CSV) · 연말 인수인계</div>' +
+    '<div class="row">' +
+      '<button class="btn sm" id="btnExportCsvSettings" onclick="App.exportCsv(false)">📊 엑셀(CSV) 내보내기</button>' +
+      '<button class="btn sm" id="btnExportCsvMaskedSettings" onclick="App.exportCsv(true)">🔒 마스킹 엑셀(CSV) 내보내기</button>' +
+      '<button class="btn sm" id="btnExportBudgetCsvSettings" onclick="App.exportBudgetCsv()">📊 예산 배분표 CSV</button>' +
+      '<button class="btn sm" id="btnExportYearend" onclick="App.exportYearend()">📦 2026~2027 결산+규칙팩 JSON (연말 인수인계)</button>' +
+    '</div>' +
+    '<div class="tiny muted" style="margin-top:4px">CSV는 UTF-8 BOM이라 윈도우 Excel에서 한글이 깨지지 않습니다. 열: 번호·거래분류·거래일자·행사명·통장내역·품목상세·영수증번호·거래금액·비고/기한미준수 + 하단 수입총액/지출총액/합계.</div>' +
     '<div class="row" style="margin-top:10px"><button class="btn sm" onclick="App.loadSample()">2026 예시 데이터 불러오기</button><button class="btn sm danger" onclick="App.resetAll()">전체 비우기</button></div>' :
     '<div class="tiny muted" id="backupReadOnlyNote">🔒 통장 잔액 대조·백업/복원·전체 비우기는 관리자(회장)만 할 수 있습니다. (현재: ' + esc(roleMeta().label) + ')</div>' + (canEdit() ? '' : '')) +
     '</div></details>';
@@ -1277,19 +2254,28 @@ function editEventModalHTML(){
 function buildA4Sheet(r, ev){
   const rp = st.rulepack;
   const req = r.isSimple ? rp.receipts.requiredSimpleFields : rp.receipts.requiredCardFields;
-  const photo = r.photoThumb ? '<img src="' + r.photoThumb + '" alt="영수증 사진">' : '영수증 사진 (앞면) — 붙이는 곳';
+  const cap1 = r.caption1 || '';
+  const cap2 = r.caption2 || '';
+  const slot1 = r.photoThumb ? '<img src="' + r.photoThumb + '" alt="영수증 사진 1">' : '영수증 사진 (앞면) — 붙이는 곳';
+  const slot2 = r.photo2Thumb ? '<img src="' + r.photo2Thumb + '" alt="보조 증빙 사진 2">' : '보조 증빙 (카드전표·배달주문서·전자영수증 등) — 붙이는 곳';
+  const row = (k, v, extra) => '<div class="a4-row"><span class="k">' + k + '</span><span class="v">' + v + '</span>' + (extra || '') + '</div>';
   return '<div class="a4-sheet" id="a4Sheet">' +
     '<div class="a4-head">' +
-      '<div class="a4-row"><span class="k">행사명</span><span>' + esc(ev.name) + '</span></div>' +
-      '<div class="a4-row"><span class="k">내용</span><span>' + esc(r.content || '') + ' <span class="a4-label">컬러 인쇄</span><span class="a4-label">배경 그래픽</span></span></div>' +
-      '<div class="a4-row"><span class="k">지출처</span><span>' + esc(r.merchant || '') + '</span><span class="k" style="margin-left:auto">영수증 번호</span><span><b>' + esc(r.receiptNo || '') + '</b></span></div>' +
+      row('행사명', esc(ev ? ev.name : '')) +
+      row('내용', esc(r.content || '') + ' <span class="a4-label">컬러 인쇄</span><span class="a4-label">배경 그래픽</span>') +
+      row('지출처', esc(r.merchant || '')) +
+      row('지출일', esc(r.paidDate || ''), '<span class="k2">결제</span><span>' + esc(r.payType || '') + '</span>') +
+      row('금액', '<b>' + fmtNum(r.amount) + '원</b>') +
+      row('영수증번호', '<b class="a4-receiptno">' + esc(r.receiptNo || '') + '</b>') +
     '</div>' +
-    '<div class="boxes"><div class="box">' + photo + '</div><div class="box">긴 영수증은 글자 부분이 훼손되지 않게 접어 부착 · 사본은 접힌 부분이 보이도록 2면 분할</div></div>' +
+    '<div class="a4-slots">' +
+      '<div class="a4-slot" data-slot="1"><div class="slot-box">' + slot1 + '</div><div class="slot-caption" data-slot="1">' + (cap1 ? esc(cap1) : '&nbsp;') + '</div></div>' +
+      '<div class="a4-slot" data-slot="2"><div class="slot-box">' + slot2 + '</div><div class="slot-caption" data-slot="2">' + (cap2 ? esc(cap2) : '&nbsp;') + '</div></div>' +
+    '</div>' +
     '<div class="a4-foot">' +
-      '<div class="a4-row"><span class="k">지출처</span><span>' + esc(r.merchant || '') + '</span><span class="k" style="margin-left:auto">금액</span><span><b>' + fmtNum(r.amount) + '원</b></span></div>' +
-      '<div class="a4-row"><span class="k">지출일</span><span>' + (r.paidDate || '') + '</span><span class="k" style="margin-left:auto">결제</span><span>' + esc(r.payType || '') + '</span></div>' +
       '<div class="sign"><div>담당 대의원 서명</div><div>날짜</div></div>' +
       '<div class="chk">체크: [ ] 필수항목 ' + req.length + '  [ ] 날짜=결제일  [ ] 훼손없음  [ ] 영수증 번호·행사명 기입</div>' +
+      '<div class="chk">긴 영수증은 글자 부분이 훼손되지 않게 접어 부착 · 사본은 접힌 부분이 보이도록 2면 분할</div>' +
     '</div></div>';
 }
 
@@ -1411,7 +2397,7 @@ function handleCollabError(e, fallback){
 }
 
 function metaPayload(){
-  return { bankBalance: st.settings.bankBalance === undefined ? null : st.settings.bankBalance, taskDone: st.taskDone || {}, updatedAt: nowStamp() };
+  return { bankBalance: st.settings.bankBalance === undefined ? null : st.settings.bankBalance, taskDone: st.taskDone || {}, budgetPlan: st.settings.budgetPlan || { carryover: 0, headcounts: {}, allocations: {} }, updatedAt: nowStamp() };
 }
 function applyRemoteCol(col, snap){
   if (collabRt.applying) return;
@@ -1452,6 +2438,12 @@ function applyRemoteMeta(snap){
   try {
     if (d.bankBalance !== undefined) st.settings.bankBalance = d.bankBalance;
     if (d.taskDone && typeof d.taskDone === 'object') st.taskDone = d.taskDone;
+    if (d.budgetPlan && typeof d.budgetPlan === 'object') {
+      const bp = budgetPlan();
+      if (d.budgetPlan.carryover !== undefined) bp.carryover = d.budgetPlan.carryover;
+      if (d.budgetPlan.headcounts && typeof d.budgetPlan.headcounts === 'object') bp.headcounts = d.budgetPlan.headcounts;
+      if (d.budgetPlan.allocations && typeof d.budgetPlan.allocations === 'object') bp.allocations = d.budgetPlan.allocations;
+    }
     collabRt.lastPushed.meta = JSON.stringify(metaPayload());
     collabState().lastSyncAt = nowStamp();
     save({remote: true}); render();
@@ -1539,7 +2531,7 @@ async function handleAuthUser(user){
     }
     const role = isFounder ? 'admin' : 'pending';
     try {
-      await sdk.setDoc(memRef, { role, roleName: isFounder ? '회장' : '', email: user.email || '', displayName: user.displayName || '', joinedAt: nowStamp(), status: role === 'admin' ? 'active' : 'pending', inviteCode: entered });
+      await sdk.setDoc(memRef, { role, roleName: isFounder ? '회장' : '', email: user.email || '', displayName: user.displayName || '', joinedAt: nowStamp(), status: role === 'admin' || role === 'president' ? 'active' : 'pending', inviteCode: entered });
       memSnap = await sdk.getDoc(memRef);
     } catch (e) { handleCollabError(e, '팀원 등록 실패'); return; }
   }
@@ -1572,10 +2564,10 @@ async function pushLocalChanges(){
   if (collabRt.applying || !collabRt.db || !collabActive()) return;
   const c = collabState(), sdk = collabRt.sdk, db = collabRt.db, orgId = c.orgId;
   if (c.status !== 'online') return;
-  const role = currentRole();
+  const role = canonRole(currentRole());
   const cols = ['events','docs','receipts','ledger','audits','org','comments','todos'];
   for (const col of cols) {
-    if (role === 'viewer' && col !== 'comments') continue;
+    if (role !== 'president' && role !== 'treasurer' && col !== 'comments') continue;
     const list = col === 'todos' ? st.tasks.filter(t => t.manual !== false).map(t => ({id: t.id, title: t.title, dueDate: t.dueDate, done: !!t.done, manual: true, eventId: t.eventId || null})) : (st[col] || []);
     const map = mapJson(list);
     const prev = collabRt.lastPushed[col] || {};
@@ -1587,11 +2579,11 @@ async function pushLocalChanges(){
     }
     collabRt.lastPushed[col] = map;
   }
-  if (role === 'admin' || role === 'editor') {
+  if (role === 'president' || role === 'treasurer') {
     const meta = metaPayload(); const mj = JSON.stringify(meta);
     if (collabRt.lastPushed.meta !== mj) { collabRt.lastPushed.meta = mj; await sdk.setDoc(sdk.doc(db, orgDocPath(orgId), 'meta', 'settings'), meta); }
   }
-  if (role === 'admin') {
+  if (role === 'president') {
     const rj = JSON.stringify(st.rulepack);
     if (collabRt.lastPushed.rulepack !== rj) {
       collabRt.lastRuleRev = Date.now();
@@ -1608,7 +2600,7 @@ function logAudit(action, detail){
   if (!Array.isArray(c.auditLogs)) c.auditLogs = [];
   c.auditLogs.push(entry);
   if (c.auditLogs.length > 100) c.auditLogs = c.auditLogs.slice(-100);
-  if (collabActive() && collabRt.db && c.status === 'online' && (currentRole() === 'admin' || currentRole() === 'editor')) {
+  if (collabActive() && collabRt.db && c.status === 'online' && ['president','treasurer'].includes(canonRole(currentRole()))) {
     try { collabRt.sdk.setDoc(collabRt.sdk.doc(collabRt.db, orgDocPath(c.orgId), 'auditLogs', entry.id), entry).catch(() => {}); } catch (e) {}
   }
 }
@@ -1715,10 +2707,11 @@ function collabFoldHTML(){
     const ms = c.members || [];
     if (!ms.length) h += '<div class="muted small">아직 팀원이 없습니다. 팀원이 초대 링크로 로그인하면 여기에 나타납니다.</div>';
     ms.forEach(m => {
-      const mm = ROLE_META[m.role] || ROLE_META.pending;
+      const mm = ROLE_META[m.role] || roleMetaCanon(m.role);
+      const selKey = roleSelKey(m.role);
       h += '<div class="member-row" data-member-uid="' + esc(m.uid) + '"><div class="row nowrap"><b class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(m.email || m.uid) + '</b>' + badge(mm.badge, mm.label) + '</div>' +
         '<div class="row" style="margin-top:4px">' +
-        '<select data-member-role="' + esc(m.uid) + '"' + (canAdmin() ? '' : ' disabled') + '>' + ['admin','editor','viewer'].map(x => '<option value="' + x + '"' + ((m.role === x) ? ' selected' : '') + '>' + ROLE_META[x].label + '</option>').join('') + '</select>' +
+        '<select data-member-role="' + esc(m.uid) + '"' + (canAdmin() ? '' : ' disabled') + '>' + MEMBER_ROLE_OPTS.map(o => '<option value="' + o.v + '"' + (selKey === o.v ? ' selected' : '') + '>' + o.label + '</option>').join('') + '</select>' +
         '<input type="text" placeholder="표시 역할명 (예: 총무)" value="' + esc(m.roleName || '') + '" data-member-name="' + esc(m.uid) + '"' + (canAdmin() ? '' : ' disabled') + ' style="flex:1;min-width:100px">' +
         (canAdmin() ? '<button class="btn sm primary" data-member-save="' + esc(m.uid) + '" onclick="App.collabSaveMember(this.dataset.memberSave)">저장</button>' : '') +
         '</div></div>';
@@ -1728,11 +2721,11 @@ function collabFoldHTML(){
   h += '<div class="sub">읽기 전용 화면 보호</div>' +
     '<div class="row" style="margin-bottom:6px"><span style="flex:1;font-size:13px">읽기 전용(교수님·대의원)에게 민감정보(이름·연락처·계좌) 자동 마스킹</span><button class="btn sm' + (c.autoMask !== false ? ' primary' : '') + '" id="btnToggleAutoMask" onclick="App.collabToggleAutoMask()">' + (c.autoMask !== false ? '켜짐' : '꺼짐') + '</button></div>';
 
-  h += '<div class="sub">🧪 역할 미리보기 (연결 없이 권한 연습)</div>' +
-    '<div class="row">' +
-    ['admin','editor','viewer'].map(x => '<button class="btn sm' + (r === x && c.sim ? ' primary' : '') + '" data-sim-role="' + x + '" onclick="App.collabSimulate(this.dataset.simRole)">' + ROLE_META[x].label + '</button>').join('') +
+  h += '<div class="sub">🧪 역할 미리보기 (5개 역할 언제든지 전환 · 연결 없이 권한 연습)</div>' +
+    '<div class="row" id="simRoleRow">' +
+    SIM_ROLE_BTNS.map(x => '<button class="btn sm' + (c.sim && roleSelKey(c.sim) === x.k ? ' primary' : '') + '" data-sim-role="' + x.k + '" onclick="App.collabSimulate(this.dataset.simRole)">' + x.label + '</button>').join('') +
     '<button class="btn sm' + (!c.sim ? ' primary' : '') + '" id="btnSimOff" data-sim-role="" onclick="App.collabSimulate(this.dataset.simRole)">미리보기 해제</button></div>' +
-    '<div class="tiny muted" style="margin-top:4px">미리보기는 이 기기 화면에서 권한을 흉내 내는 연습용입니다. 실제 팀 공유에서는 Firebase 보안 규칙이 서버에서 강제합니다.</div>';
+    '<div class="tiny muted" style="margin-top:4px">미리보기는 이 기기 화면에서 권한을 흉내 내는 연습용입니다. 5개 역할: 회장(모든 권한) · 총무부장(입력·출력·수정) · 부회장(열람·의견) · 교수님(열람·의견·자동 마스킹) · 대의원(열람·의견·감사) · 승인대기. 실제 팀 공유에서는 Firebase 보안 규칙이 서버에서 강제합니다.</div>';
   if ((c.auditLogs || []).length) {
     h += '<div class="sub">최근 기록 (auditLogs)</div><div class="audit-list" id="collabAuditLogs">' + c.auditLogs.slice(-8).reverse().map(a => '<div class="tiny muted">' + esc(a.at || '') + ' · ' + esc(a.email || a.role || '') + ' · ' + esc(a.action || '') + (a.detail ? ' — ' + esc(a.detail) : '') + '</div>').join('') + '</div>';
   }
@@ -1854,11 +2847,66 @@ function refreshLive(){
   if (ws && ui.eventId) { const s = summarizeEvent(eventById(ui.eventId)); ws.innerHTML = '<span>예산 ' + fmtNum(s.budgetTotal) + ' − 지출 ' + fmtNum(s.receiptsSum) + ' =</span><b>남은 예산 ' + fmtNum(s.remaining) + '원</b>'; }
   const bb = $('bankBadge');
   if (bb) { const lt = ledgerTotals(); bb.className = 'badge ' + (lt.bankMatch === null ? 'gray' : lt.bankMatch ? 'green' : 'red'); bb.textContent = lt.bankMatch === null ? '미입력' : lt.bankMatch ? '전자장부 합계와 일치' : '불일치'; }
+  refreshBudgetLive();
+  refreshKYoulifeLive();
   updateHeader();
 }
+function refreshKYoulifeLive(){
+  if (!document.getElementById('kyCard')) return;
+  const s = kYoulifeSummary();
+  const q = id => document.getElementById(id);
+  const chipTone = s.urgentCount ? (s.red ? 'red' : 'yellow') : 'green';
+  const n = Number(st.rulepack.deadlines.ledger_entry.count) || 7;
+  if (q('kySummaryChip')) { q('kySummaryChip').textContent = '입력 대기 ' + s.pendingCount + '건 · 임박/초과 ' + s.urgentCount + '건'; q('kySummaryChip').className = 'badge ' + chipTone; }
+  if (q('kyGreenChip')) q('kyGreenChip').textContent = '🟢 여유 ' + s.green;
+  if (q('kyYellowChip')) q('kyYellowChip').textContent = '🟡 임박 ' + s.yellow;
+  if (q('kyRedChip')) q('kyRedChip').textContent = '🔴 초과 ' + s.red;
+  if (q('kyDoneChip')) q('kyDoneChip').textContent = '☑ 완료 ' + s.done;
+  if (q('kyRuleNote')) q('kyRuleNote').textContent = '거래일 포함 ' + n + '영업일 23:29 마감 (주말·공휴일 제외 · 규칙팩에서 변경 시 즉시 재계산) · 모든 수입·지출(전자장부 행·영수증) 적용';
+  s.items.forEach(it => {
+    document.querySelectorAll('[data-ky-item-badge="' + it.row.id + '"]').forEach(el => { el.textContent = it.text; el.className = 'badge ' + it.tone; });
+    document.querySelectorAll('[data-ky-badge="' + it.row.id + '"]').forEach(el => { el.textContent = it.text; el.className = 'badge ' + it.tone; });
+    document.querySelectorAll('[data-ky-receipt-badge="' + it.row.id + '"]').forEach(el => { el.textContent = it.text; el.className = 'badge ' + it.tone; });
+    const chk = document.querySelector('[data-ky-ledger-toggle="' + it.row.id + '"]');
+    if (chk) { chk.textContent = it.done ? '☑' : '☐'; chk.classList.toggle('on', it.done); }
+  });
+}
+function refreshBudgetLive(){
+  if (!document.getElementById('specialBudgetCard') && !document.getElementById('allocationCard') && !document.getElementById('presetEventsCard')) return;
+  specialBudgets().forEach((b, i) => { const el = document.querySelector('[data-sb-amt="' + i + '"]'); if (el) el.textContent = fmtNum(specialBudgetAmount(b)) + '원'; });
+  ensureFreshmanCohort(fiscalYear());
+  const bs = budgetSummary();
+  const q = id => document.getElementById(id);
+  if (q('specialBudgetTotalBadge')) q('specialBudgetTotalBadge').textContent = '특별예산 합계 ' + fmtNum(bs.special) + '원';
+  if (q('generalAvailLine')) q('generalAvailLine').innerHTML = '<span>총 가용 예산 ' + fmtNum(bs.totalAvailable) + ' − 특별예산 ' + fmtNum(bs.special) + ' =</span><b>특별예산 제외 일반 행사 배분 가능액 ' + fmtNum(bs.generalAvailable) + '원</b>';
+  const al = duesAllocation();
+  if (q('annualTotalBadge')) q('annualTotalBadge').textContent = '총 연간 가용액 ' + fmtNum(al.annualTotal) + '원';
+  al.rows.forEach(r => {
+    const rowEl = document.querySelector('[data-alloc-cohort="' + r.cohort + '"]');
+    if (!rowEl) return;
+    rowEl.classList.toggle('alloc-excluded', r.excluded);
+    rowEl.setAttribute('data-excluded', r.excluded ? '1' : '0');
+    const gEl = rowEl.querySelector('[data-alloc-grade]');
+    if (gEl) { gEl.textContent = r.excluded ? r.gradeLabel : '(' + r.gradeLabel + ')'; gEl.className = (r.excluded ? 'badge red' : 'muted tiny') + ' alloc-grade'; }
+    const t = rowEl.querySelector('[data-alloc-total]'); if (t) t.textContent = fmtNum(r.cohortTotal) + '원';
+    const a = rowEl.querySelector('[data-alloc-annual]'); if (a) a.textContent = r.excluded ? '제외' : fmtNum(r.annual) + '원';
+  });
+  if (q('budgetSummaryLine')) q('budgetSummaryLine').innerHTML = '이월금 ' + fmtNum(bs.carryover) + ' + 올해 수납액 ' + fmtNum(bs.income) + ' − 특별예산 ' + fmtNum(bs.special) + ' = <b>' + fmtNum(bs.generalAvailable) + '원</b>';
+  const pb = presetBudgetRows();
+  if (q('presetEventsCard')) {
+    pb.rows.forEach(r => {
+      const sp = document.querySelector('[data-preset-spent="' + r.name + '"]'); if (sp) sp.textContent = fmtNum(r.spent) + '원';
+      const rm = document.querySelector('[data-preset-remain="' + r.name + '"]'); if (rm) rm.textContent = fmtNum(r.remaining) + '원';
+    });
+    const rem = bs.generalAvailable - pb.allocatedTotal;
+    if (q('presetAllocBadge')) q('presetAllocBadge').textContent = '배정 합계 ' + fmtNum(pb.allocatedTotal) + '원';
+    if (q('presetRemainBadge')) { q('presetRemainBadge').textContent = '가용 예산 잔여 ' + fmtNum(rem) + '원'; q('presetRemainBadge').className = 'badge ' + (rem < 0 ? 'red' : 'green'); }
+    if (q('presetSummaryLine')) q('presetSummaryLine').innerHTML = '<span>배정 합계 ' + fmtNum(pb.allocatedTotal) + '원 · 집행 ' + fmtNum(pb.spentTotal) + '원</span><b>가용 예산 잔여 ' + fmtNum(rem) + '원</b>';
+  }
+}
 
-function download(filename, text){
-  const blob = new Blob([text], {type: 'application/json;charset=utf-8'});
+function download(filename, text, mime){
+  const blob = new Blob([text], {type: (mime || 'application/json') + ';charset=utf-8'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click();
   setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 800);
@@ -1873,7 +2921,7 @@ function applySample(j){
   ['events', 'docs', 'receipts', 'ledger', 'tasks', 'audits', 'notices', 'org'].forEach(k => { st[k] = deepClone(s[k] || []); });
   st.taskDone = deepClone(s.taskDone || {});
   st.seq = 200;
-  ui.tab = 'events'; ui.eventId = null; ui.openSteps = new Set(); ui.editingReceipt = null;
+  ui.tab = 'events'; ui.eventId = null; ui.openSteps = new Set(); ui.editingReceipt = null; ui.bankRecon = null; ui.bankReconFile = '';
   save(); render();
 }
 function loadSample(){
@@ -1968,16 +3016,23 @@ const App = {
   onFieldInput(el){
     if (!guard('edit')) return;
     const ent = el.dataset.ent; const val = el.value;
-    if (ent === 'ev') { const ev = eventById(el.dataset.id); if (ev) ev[el.dataset.field] = val; }
+    if (ent === 'ev') { const ev = eventById(el.dataset.id); if (ev) ev[el.dataset.field] = (el.dataset.field === 'budgetPlanned') ? num(val) : val; }
     else if (ent === 'doc') { const d = docById(el.dataset.id); if (d) { const f = el.dataset.field; d[f] = (f === 'photosEvent' || f === 'photosItems') ? num(val) : val; } }
     else if (ent === 'docgrp') { const d = docById(el.dataset.doc); if (d) d.payload.expenseItems[+el.dataset.g][el.dataset.f] = val; }
     else if (ent === 'org') { const o = st.org.find(x => x.id === el.dataset.id); if (o) o[el.dataset.f] = val; }
     save(); refreshLive();
   },
   onFieldChange(el){
-    if (!guard('edit')) return;
     const ent = el.dataset.ent;
-    if (ent === 'audit') { const a = st.audits.find(x => x.id === el.dataset.id); if (a) a.result = el.value; save(); render(); return; }
+    if (ent === 'audit') {
+      if (!guard('audit')) return;
+      const a = st.audits.find(x => x.id === el.dataset.id);
+      if (a) a.result = el.value;
+      logAudit('감사 판정', (a ? a.name + ' → ' : '') + el.value);
+      save(); render(); return;
+    }
+    if (!guard('edit')) return;
+    if (ent === 'ev') { const ev = eventById(el.dataset.id); if (ev) ev[el.dataset.field] = el.value; }
     if (ent === 'doc') { const d = docById(el.dataset.id); if (d) d[el.dataset.field] = el.value; }
     save(); render();
   },
@@ -2025,7 +3080,116 @@ const App = {
     if (!guard('edit')) return;
     const r = receiptById(el.dataset.id); if (!r) return; r[el.dataset.field] = el.value; syncReceiptToLedger(r); save(); render();
   },
-  toggleRcFlag(id, flag){ if (!guard('edit')) return; const r = receiptById(id); if (!r) return; r[flag] = !r[flag]; syncReceiptToLedger(r); save(); render(); },
+  toggleRcFlag(id, flag){
+    if (!guard('edit')) return;
+    const r = receiptById(id); if (!r) return;
+    r[flag] = !r[flag];
+    if (flag === 'ledgerEntered') {
+      r.kYoulifeEntered = !!r.ledgerEntered;
+      const row = st.ledger.find(l => l.receiptId === r.id);
+      if (row) row.kYoulifeEntered = !!r.ledgerEntered;
+    }
+    syncReceiptToLedger(r); save(); render();
+  },
+  toggleKYoulife(rowId){
+    if (!guard('edit')) return;
+    const row = st.ledger.find(l => l.id === rowId); if (!row) return;
+    const next = !isKYoulifeDoneRow(row);
+    row.kYoulifeEntered = next;
+    if (row.receiptId) { const r = receiptById(row.receiptId); if (r) { r.kYoulifeEntered = next; r.ledgerEntered = next; } }
+    save(); render();
+    toast(next ? 'K-YOULIFE 입력 완료 — 집계에서 제외했습니다' : 'K-YOULIFE 입력 대기를 되살렸습니다');
+  },
+  toggleKYoulifeReceipt(rcId){
+    if (!guard('edit')) return;
+    const r = receiptById(rcId); if (!r) return;
+    const next = !isKYoulifeDoneReceipt(r);
+    r.kYoulifeEntered = next; r.ledgerEntered = next;
+    const row = st.ledger.find(l => l.receiptId === rcId); if (row) row.kYoulifeEntered = next;
+    save(); render();
+    toast(next ? 'K-YOULIFE 입력 완료 — 집계에서 제외했습니다' : 'K-YOULIFE 입력 대기를 되살렸습니다');
+  },
+  setKyDeadlineDays(el){
+    if (!guard('admin')) return;
+    const v = Math.max(1, Math.round(num(el.value) || 1));
+    st.rulepack.deadlines.ledger_entry.count = v;
+    save(); refreshLive();
+  },
+  /* ---------- v1.2.0 목적 및 취지 추천글 (BYO Gemini · 템플릿 · 프롬프트) ---------- */
+  onAiKeywords(el){ if (ui.eventId) { if (!ui.aiKeywords) ui.aiKeywords = {}; ui.aiKeywords[ui.eventId] = el.value; } },
+  aiPlanTemplate(){
+    if (!guard('edit')) return;
+    const ev = eventById(ui.eventId); if (!ev) return;
+    ev.purpose = buildPurposeTemplate(ev);
+    ui.aiPlanPending = '';
+    save(); render();
+    toast('기본 템플릿으로 목적 및 취지를 채웠습니다 — 자유롭게 수정하세요');
+  },
+  async aiPlanPromptCopy(){
+    const ev = eventById(ui.eventId); if (!ev) return;
+    const kwEl = $('aiPlanKeywords');
+    const kw = kwEl ? kwEl.value : ((ui.aiKeywords && ui.aiKeywords[ev.id]) || '');
+    const ok = await copyToClipboard(buildAiPrompt(ev, kw));
+    toast(ok ? 'AI 프롬프트를 복사했습니다 — 무료 제미나이/ChatGPT 웹에 붙여넣으세요' : '복사 실패 — 길게 눌러 선택해 복사하세요');
+  },
+  async aiPlanGemini(){
+    if (!guard('edit')) return;
+    const ev = eventById(ui.eventId); if (!ev) return;
+    const box = $('aiPlanBox'); if (!box) return;
+    const key = getGeminiKey();
+    if (!key) {
+      box.classList.remove('hidden');
+      box.innerHTML = '<div class="ai-note">🔑 Gemini API 키가 아직 없습니다. <b>④ 설정 → ✨ AI 추천글 (BYO Gemini)</b>에서 개인 API 키를 저장하면 이 버튼으로 추천글을 바로 만들 수 있습니다. (키는 이 기기에만 저장 · 하드코딩 없음)<br>키 없이도 지금 바로: <button class="btn sm" onclick="App.aiPlanTemplate()">📝 기본 템플릿 채우기</button> <button class="btn sm" onclick="App.aiPlanPromptCopy()">📋 AI 프롬프트 복사</button> 로 무료 제미나이·ChatGPT 웹에서 사용할 수 있습니다.</div>';
+      toast('Gemini API 키가 없습니다 — ④ 설정에서 저장하거나 템플릿·프롬프트 복사를 쓰세요');
+      return;
+    }
+    box.classList.remove('hidden');
+    box.innerHTML = '<div class="ai-note">✨ Gemini가 목적 및 취지를 생성하는 중…</div>';
+    const kwEl = $('aiPlanKeywords');
+    const prompt = buildAiPrompt(ev, kwEl ? kwEl.value : '');
+    try {
+      const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(key);
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.8, maxOutputTokens: 1024 } }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error((data && data.error && data.error.message) || ('HTTP ' + res.status));
+      const cand = (data.candidates || [])[0];
+      const text = cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts.map(p => p.text || '').join('').trim() : '';
+      if (!text) throw new Error('빈 응답');
+      ui.aiPlanPending = text;
+      box.innerHTML = '<div class="ai-note">✨ Gemini 추천글 미리보기</div><div class="copybox" id="aiPlanPreview" style="max-height:220px">' + esc(text) + '</div>' +
+        '<div class="row" style="margin-top:6px"><button class="btn sm primary" id="btnAiPlanApply" onclick="App.aiPlanApply()">✔ 이 글로 적용</button><button class="btn sm" onclick="App.aiPlanClose()">닫기</button></div>';
+    } catch (e) {
+      box.innerHTML = '<div class="ai-note bad-line">⚠️ Gemini 호출에 실패했습니다: ' + esc(String((e && e.message) || e).slice(0, 140)) + '<br>키가 올바른지·인터넷 연결을 확인하시거나 아래 기본 템플릿·프롬프트 복사를 이용하세요. <button class="btn sm" onclick="App.aiPlanTemplate()">📝 기본 템플릿 채우기</button> <button class="btn sm" onclick="App.aiPlanPromptCopy()">📋 AI 프롬프트 복사</button></div>';
+    }
+  },
+  aiPlanApply(){
+    if (!guard('edit')) return;
+    const ev = eventById(ui.eventId);
+    if (!ev || !ui.aiPlanPending) { toast('적용할 추천글이 없습니다'); return; }
+    ev.purpose = ui.aiPlanPending;
+    ui.aiPlanPending = '';
+    save(); render();
+    toast('추천글을 목적 및 취지에 적용했습니다 — 자유롭게 수정하세요');
+  },
+  aiPlanClose(){
+    ui.aiPlanPending = '';
+    const b = $('aiPlanBox'); if (b) { b.classList.add('hidden'); b.innerHTML = ''; }
+  },
+  saveGeminiKey(){
+    if (!guard('edit')) return;
+    const el = $('geminiKeyInput');
+    const v = el ? el.value.trim() : '';
+    if (!v) { toast('Gemini API 키를 입력하세요'); return; }
+    setGeminiKey(v);
+    render();
+    toast('Gemini API 키를 이 기기에만 저장했습니다');
+  },
+  clearGeminiKey(){
+    if (!guard('edit')) return;
+    setGeminiKey('');
+    render();
+    toast('저장된 Gemini API 키를 삭제했습니다');
+  },
   toggleReqField(id, field){ if (!guard('edit')) return; const r = receiptById(id); if (!r) return; r.requiredFields = r.requiredFields || {}; r.requiredFields[field] = !r.requiredFields[field]; save(); refreshLive(); },
   checkAllReq(id){ if (!guard('edit')) return; const r = receiptById(id); if (!r) return; const req = r.isSimple ? st.rulepack.receipts.requiredSimpleFields : st.rulepack.receipts.requiredCardFields; r.requiredFields = r.requiredFields || {}; req.forEach(f => { r.requiredFields[f] = true; }); save(); render(); },
   addReceiptLine(id){ if (!guard('edit')) return; const r = receiptById(id); if (!r) return; r.lines.push({reason: '일반', item: '', unit: 0, qty: 1}); r.amount = receiptAmountFromLines(r); syncReceiptToLedger(r); save(); render(); },
@@ -2098,7 +3262,7 @@ const App = {
     st.audits.push(a); save(); render(); toast('감사 일정을 만들었습니다');
   },
   deleteAudit(id){ if (!guard('delete')) return; st.audits = st.audits.filter(a => a.id !== id); save(); render(); },
-  toggleBinder(id, i){ if (!guard('edit')) return; const a = st.audits.find(x => x.id === id); if (!a) return; a.binder = a.binder || []; a.binder[i] = !a.binder[i]; save(); },
+  toggleBinder(id, i){ if (!perm('edit') && !perm('audit')) { guard('edit'); return; } const a = st.audits.find(x => x.id === id); if (!a) return; a.binder = a.binder || []; a.binder[i] = !a.binder[i]; save(); },
   addHoliday(){
     if (!guard('admin')) return;
     const date = $('holDate') ? $('holDate').value : ''; const name = $('holName') ? $('holName').value.trim() : '';
@@ -2128,6 +3292,273 @@ const App = {
     download((todayStr().slice(0, 4)) + '_' + (rp.org.department || '학과') + '_규칙팩.json', JSON.stringify(rp, null, 2));
     toast('규칙팩 JSON을 내보냈습니다');
   },
+  /* ---------- v1.2.0 전자장부 CSV · 연말 인수인계 · 통장 CSV 대조 ---------- */
+  exportCsv(masked){
+    if (!guard(masked ? 'view' : 'edit')) return;
+    const csv = buildLedgerCsv(!!masked);
+    download('council_ledger' + (masked ? '_masked' : '') + '_' + todayStr() + '.csv', csv, 'text/csv');
+    toast(masked ? '마스킹 엑셀(CSV)을 내보냈습니다 — 이름·연락처·계좌 비식별' : '전자장부 엑셀(CSV)을 내보냈습니다 (UTF-8 BOM)');
+  },
+  exportYearend(){
+    if (!guard('admin')) return;
+    download('council_yearend_2026-2027_' + todayStr() + '.json', JSON.stringify(buildYearendPayload(), null, 2));
+    toast('2026~2027 결산+규칙팩 JSON을 내보냈습니다');
+  },
+  pickBankCsv(){ if (!guard('view')) return; const el = $('bankCsvInput'); if (el) { el.value = ''; el.click(); } },
+  handleBankCsvFile(file){
+    if (!guard('view')) return;
+    const fr = new FileReader();
+    fr.onload = () => {
+      try {
+        let text = new TextDecoder('utf-8').decode(fr.result);
+        if (/\uFFFD/.test(text)) { try { text = new TextDecoder('euc-kr').decode(fr.result); } catch (e) {} }
+        const parsed = parseBankCsvText(text);
+        ui.bankReconFile = file && file.name ? file.name : '';
+        ui.bankRecon = reconcileBank(parsed.txs);
+        render();
+        const c = ui.bankRecon.counts;
+        toast('통장 CSV 대조 완료 — 일치 ' + c.match + ' · 금액 차이 ' + c.amount_diff + ' · 통장에만 있음 ' + c.bank_only + ' · 장부에만 있음 ' + c.ledger_only);
+      } catch (e) {
+        toast('통장 CSV를 읽을 수 없습니다 — ' + String((e && e.message) || e));
+      }
+    };
+    fr.readAsArrayBuffer(file);
+  },
+  onIncomeDraft(source){
+    const elE = $('inExpected'), elW = $('inWarn'), elA = $('inAmount'), elH = $('inHeadcount');
+    const elC = $('inCohort'), elY = $('inEntryYear'), elN = $('inDepositor'), elB = $('inBankNote'), elG = $('inGrade');
+    if (!elE) return;
+    let yy = normEntryYear(elY ? elY.value : '');
+    if (source === 'cohort') {
+      const cv = elC ? elC.value : '';
+      yy = cv ? normEntryYear(cv.replace(/[^0-9]/g, '')) : '';
+      if (elY && yy) elY.value = '20' + yy;
+    } else if (source === 'entry') {
+      if (yy) {
+        const ck = yy + '학번';
+        if (elC && [...elC.options].some(o => o.value === ck)) elC.value = ck;
+        else if (elC) elC.value = '';
+      } else if (elC) elC.value = '';
+    }
+    const cohort = yy ? yy + '학번' : '';
+    const hc = Math.max(1, num(elH ? elH.value : 1) || 1);
+    const exp = duesExpected(cohort, hc);
+    const name = elN ? elN.value.trim() : '';
+    if (elG) {
+      const g = cohortGrade(cohort);
+      const gl = cohort ? gradeLabelFor(cohort) : '';
+      elG.textContent = gl ? ('학년 ' + gl) : '학년 —';
+      elG.className = 'badge ' + (!gl ? 'gray' : (g > studyYears() ? 'red' : 'blue'));
+      elG.setAttribute('data-grade', gl || '');
+    }
+    if (elB && source !== 'bank') {
+      const autoNote = cohort ? (cohort + ' ' + (name || '○○○') + ' 학생회비 납부') : '';
+      const prevAuto = elB.dataset.auto || '';
+      if (autoNote && (!elB.value.trim() || elB.value === prevAuto)) { elB.value = autoNote; elB.dataset.auto = autoNote; }
+      else if (!autoNote && elB.value && elB.value === prevAuto) { elB.value = ''; elB.dataset.auto = ''; }
+    } else if (elB && source === 'bank') {
+      if (elB.value !== (elB.dataset.auto || '')) elB.dataset.auto = '';
+    }
+    const structural = (source === 'entry' || source === 'cohort' || source === 'headcount' || source === 'category');
+    if (elA) {
+      if (structural) { elA.value = exp !== null ? exp : ''; delete elA.dataset.manual; }
+      else if (source === 'amount') { elA.dataset.manual = '1'; }
+      else if (source !== 'amount' && exp !== null && !elA.dataset.manual && elA.value === '') { elA.value = exp; }
+    }
+    const amtRaw = elA ? elA.value : '';
+    const amt = amtRaw !== '' ? num(amtRaw) : exp;
+    if (exp === null) {
+      elE.textContent = cohort ? '예상 회비 없음 (규칙팩에 금액 없음)' : '예상 회비 — (입학년도 입력)';
+      elE.className = 'badge gray';
+      if (elW) elW.classList.add('hidden');
+      return;
+    }
+    elE.textContent = '예상 회비 ' + fmtNum(exp) + '원' + (hc > 1 ? ' (' + cohort + ' × ' + hc + '명)' : ' (' + cohort + ')');
+    elE.className = 'badge blue';
+    const mismatch = amt !== null && amt !== exp;
+    if (elW) {
+      elW.classList.toggle('hidden', !mismatch);
+      if (mismatch) elW.textContent = '🟡 불일치 — 예상 ' + fmtNum(exp) + '원 / 입력 ' + fmtNum(amt) + '원 (' + (amt > exp ? '+' : '') + fmtNum(amt - exp) + '원)';
+    }
+  },
+  addIncome(){
+    if (!guard('edit')) return;
+    const date = $('inDate') ? $('inDate').value : todayStr();
+    const category = $('inCategory') ? $('inCategory').value : '학생회비';
+    let cohort = $('inCohort') ? $('inCohort').value : '';
+    if (!cohort && $('inEntryYear')) { const yy = normEntryYear($('inEntryYear').value); if (yy) cohort = yy + '학번'; }
+    const hc = Math.max(1, num($('inHeadcount') ? $('inHeadcount').value : 1) || 1);
+    const exp = duesExpected(cohort, hc);
+    const amtRaw = $('inAmount') ? $('inAmount').value : '';
+    const amount = (amtRaw === '' && exp !== null) ? exp : num(amtRaw);
+    if (!date) { toast('거래일자를 고르세요'); return; }
+    if (!amount || amount <= 0) { toast('거래 금액을 입력하세요'); return; }
+    const depositor = $('inDepositor') ? $('inDepositor').value.trim() : '';
+    const memo = $('inMemo') ? $('inMemo').value.trim() : '';
+    let bankNote = $('inBankNote') ? $('inBankNote').value.trim() : '';
+    if (!bankNote) bankNote = cohort ? (cohort + ' ' + (depositor || '○○○') + ' 학생회비 납부') : (category === '학생회비' ? '학생회비' : category);
+    const lateFlag = $('inLate') ? $('inLate').checked : false;
+    const seq = st.ledger.reduce((m, l) => Math.max(m, Number(l.seq) || 0), 0) + 1;
+    const row = { id: uid(st, 'L'), seq, type: '수입', category: category || '수입', date, eventId: null,
+      bankNote, amount, receiptNo: '', payType: '', specialNote: memo, lateFlag, lines: [] };
+    if (category === '학생회비' || cohort) { row.cohort = cohort; row.headcount = hc; }
+    if (depositor) row.depositor = depositor;
+    st.ledger.push(row);
+    save(); render();
+    const mm = duesMismatch(row);
+    toast(mm ? ('⚠️ 수입 등록 — 예상 회비 ' + fmtNum(mm.expected) + '원과 ' + (mm.diff > 0 ? '+' : '') + fmtNum(mm.diff) + '원 차이 (🟡)') : '수입을 등록했습니다');
+  },
+  addCohort(){
+    if (!guard('admin')) return;
+    const label = $('newCohortLabel') ? $('newCohortLabel').value.trim() : '';
+    const amount = $('newCohortAmount') ? num($('newCohortAmount').value) : 0;
+    if (!label) { toast('학번 이름을 입력하세요 (예: 27학번)'); return; }
+    if (duesMap()[label] !== undefined) { toast('이미 있는 학번입니다'); return; }
+    if (!st.rulepack.duesByCohort || typeof st.rulepack.duesByCohort !== 'object') st.rulepack.duesByCohort = {};
+    st.rulepack.duesByCohort[label] = amount || 0;
+    save(); render(); toast(label + ' 회비를 추가했습니다');
+  },
+  setCohortAmount(el){
+    if (!guard('admin')) return;
+    const key = el.dataset.key;
+    if (!st.rulepack.duesByCohort || !(key in st.rulepack.duesByCohort)) return;
+    st.rulepack.duesByCohort[key] = num(el.value);
+    save();
+  },
+  renameCohort(el){
+    if (!guard('admin')) return;
+    const oldKey = el.dataset.oldKey;
+    const newKey = el.value.trim();
+    const map = duesMap();
+    if (!newKey) { toast('학번 이름은 비울 수 없습니다'); render(); return; }
+    if (newKey === oldKey) return;
+    if (map[newKey] !== undefined) { toast('이미 있는 학번 이름입니다'); render(); return; }
+    const val = map[oldKey];
+    const out = {};
+    Object.keys(map).forEach(k => { if (k === oldKey) out[newKey] = val; else out[k] = map[k]; });
+    st.rulepack.duesByCohort = out;
+    st.ledger.forEach(l => { if (l.cohort === oldKey) l.cohort = newKey; });
+    save(); render(); toast(oldKey + ' → ' + newKey);
+  },
+  delCohort(key){
+    if (!guard('admin')) return;
+    if (!st.rulepack.duesByCohort || !(key in st.rulepack.duesByCohort)) return;
+    delete st.rulepack.duesByCohort[key];
+    save(); render(); toast(key + ' 회비 규칙을 삭제했습니다');
+  },
+  /* ---------- v1.2.0 예산 배분 · 학년도 롤오버 · 특별예산 · 주요 행사 프리셋 ---------- */
+  exportBudgetCsv(){
+    if (!guard('view')) return;
+    download('council_budget_' + todayStr() + '.csv', buildBudgetCsv(), 'text/csv');
+    toast('예산 배분표 CSV를 내보냈습니다 (UTF-8 BOM)');
+  },
+  onSpecialBudget(el){
+    if (!guard('admin')) return;
+    const i = Number(el.dataset.i), f = el.dataset.sb;
+    const arr = st.rulepack.specialBudgets;
+    if (!Array.isArray(arr) || !arr[i]) return;
+    arr[i][f] = (f === 'count' || f === 'unit') ? num(el.value) : el.value;
+    save(); refreshBudgetLive();
+  },
+  addSpecialBudget(){
+    if (!guard('admin')) return;
+    if (!Array.isArray(st.rulepack.specialBudgets)) st.rulepack.specialBudgets = [];
+    st.rulepack.specialBudgets.push({ id: uid(st, 'sb'), name: '', count: 1, unit: 0 });
+    save(); render();
+  },
+  delSpecialBudget(i){
+    if (!guard('admin')) return;
+    if (!Array.isArray(st.rulepack.specialBudgets)) return;
+    st.rulepack.specialBudgets.splice(i, 1);
+    save(); render();
+  },
+  onStudyYears(el){
+    if (!guard('admin')) return;
+    const v = Math.max(1, num(el.value) || 1);
+    st.rulepack.studyYears = v;
+    save(); refreshBudgetLive();
+  },
+  onFiscalYear(el){
+    if (!guard('admin')) return;
+    const fy = num(el.value);
+    if (!fy || fy < 2000 || fy > 2100) return;
+    st.rulepack.fiscalYear = fy;
+    ensureFreshmanCohort(fy);
+    save(); render();
+    toast('기준 학년도 ' + fy + ' — 학년·졸업 제외·신입생 학번이 자동 반영됐습니다');
+  },
+  onHeadcount(el){
+    if (!guard('edit')) return;
+    const k = el.dataset.allocHc;
+    budgetPlan().headcounts[k] = Math.max(0, num(el.value) || 0);
+    save(); refreshBudgetLive();
+  },
+  onCarryover(el){
+    if (!guard('edit')) return;
+    budgetPlan().carryover = Math.max(0, num(el.value) || 0);
+    save(); refreshBudgetLive();
+  },
+  onPresetAlloc(el){
+    if (!guard('edit')) return;
+    const name = el.dataset.presetAlloc;
+    const bp = budgetPlan();
+    bp.allocations[name] = Math.max(0, num(el.value) || 0);
+    const ev = eventForPreset(name);
+    if (ev && ev.presetName === name) ev.budgetPlanned = bp.allocations[name];
+    save(); refreshBudgetLive();
+  },
+  addPresetEvent(name){
+    if (!guard('edit')) return;
+    const pname = String(name || '').trim();
+    if (!pname) return;
+    if (eventForPreset(pname)) { toast('이미 행사가 있습니다'); render(); return; }
+    const today = todayStr();
+    const ev = { id: uid(st, 'e'), name: pname, presetName: pname, startDate: today, endDate: today, place: '', audience: '', kind: '단발',
+      budgetPlanned: Number(budgetPlan().allocations[pname]) || 0, progressPct: 0, purpose: '', noticeDeadline: '', noticeContact: '',
+      periodText: today.slice(0, 7).replace('-', '.'), status: '진행', createdAt: today, updatedAt: today };
+    st.events.push(ev);
+    ['기획안', '예산안', '결산안', '결과보고서'].forEach(kind => {
+      st.docs.push({ id: uid(st, 'd'), eventId: ev.id, kind, status: '승인전', submittedAt: '', approvedAt: '', writerRole: st.rulepack.approvers.writerRoles[0], approverRole: st.rulepack.approvers.defaultApproverRole,
+        payload: (kind === '예산안' || kind === '결산안') ? { incomeItems: [], expenseItems: [] } : (kind === '결과보고서' ? { photosEvent: 0, photosItems: 0 } : {}), photosEvent: 0, photosItems: 0 });
+    });
+    save(); render(); toast('"' + pname + '" 행사를 추가했습니다 — 기한·할 일이 자동으로 생겼습니다');
+  },
+  openPresetEvent(name){
+    const ev = eventForPreset(String(name || ''));
+    if (!ev) { toast('행사를 찾지 못했습니다'); return; }
+    this.openEvent(ev.id);
+  },
+  addPresetEventName(){
+    if (!guard('admin')) return;
+    const el = $('newPresetName');
+    const v = el ? el.value.trim() : '';
+    if (!v) { toast('행사 이름을 입력하세요'); return; }
+    if (!Array.isArray(st.rulepack.presetEvents)) st.rulepack.presetEvents = [];
+    if (st.rulepack.presetEvents.indexOf(v) >= 0) { toast('이미 있는 행사입니다'); return; }
+    st.rulepack.presetEvents.push(v);
+    save(); render();
+  },
+  renamePresetEvent(el){
+    if (!guard('admin')) return;
+    const oldN = el.dataset.oldName;
+    const newN = el.value.trim();
+    if (!newN || newN === oldN) return;
+    const arr = Array.isArray(st.rulepack.presetEvents) ? st.rulepack.presetEvents : [];
+    if (arr.indexOf(newN) >= 0) { toast('이미 있는 행사 이름입니다'); render(); return; }
+    const idx = arr.indexOf(oldN);
+    if (idx < 0) return;
+    arr[idx] = newN;
+    const bp = budgetPlan();
+    if (oldN in bp.allocations) { bp.allocations[newN] = bp.allocations[oldN]; delete bp.allocations[oldN]; }
+    st.events.forEach(e => { if (e.presetName === oldN) e.presetName = newN; });
+    save(); render();
+  },
+  delPresetEvent(i){
+    if (!guard('admin')) return;
+    const arr = Array.isArray(st.rulepack.presetEvents) ? st.rulepack.presetEvents : [];
+    arr.splice(i, 1);
+    save(); render();
+  },
   importRulepack(){ if (!guard('admin')) return; ui.importMode = 'rulepack'; $('fileImport').value = ''; $('fileImport').click(); },
   importJSON(){ if (!guard('admin')) return; ui.importMode = 'restore'; $('fileImport').value = ''; $('fileImport').click(); },
   handleImportFile(file){
@@ -2149,13 +3580,22 @@ const App = {
     fr.readAsText(file);
   },
   resetRulepack(){ if (!guard('admin')) return; st.rulepack = deepClone(DEFAULT_RULEPACK); save(); render(); toast('기본 규칙팩으로 되돌렸습니다'); },
-  resetAll(){ if (!guard('admin')) return; st = freshState(); ui.tab = 'events'; ui.eventId = null; ui.editingReceipt = null; try { localStorage.removeItem(STORAGE_KEY); } catch (e) {} save(); render(); },
-  pickPhoto(rcId){ if (!guard('edit')) return; ui.photoTarget = rcId; $('photoInput').value = ''; $('photoInput').click(); },
+  resetAll(){ if (!guard('admin')) return; st = freshState(); ui.tab = 'events'; ui.eventId = null; ui.editingReceipt = null; ui.bankRecon = null; ui.bankReconFile = ''; try { localStorage.removeItem(STORAGE_KEY); } catch (e) {} save(); render(); },
+  pickPhoto(rcId){ return this.pickPhotoSlot(rcId, 1); },
+  pickPhotoSlot(rcId, slot){ if (!guard('edit')) return; ui.photoTarget = rcId; ui.photoSlot = slot === 2 ? 2 : 1; $('photoInput').value = ''; $('photoInput').click(); },
   handlePhotoFile(file){
     if (!guard('edit')) return;
     const rcId = ui.photoTarget; const r = receiptById(rcId); if (!r) return;
+    const slot = ui.photoSlot === 2 ? 2 : 1;
     const fr = new FileReader();
-    fr.onload = () => { const img = new Image(); img.onload = () => { const res = analyzePhoto(img); r.photoThumb = res.thumb; r.photoCheck = {blur: res.blur, edge: res.edge, variance: res.variance}; save(); render(); toast(res.edge ? '🔴 잘림 — 다시 촬영' : res.blur ? '🟡 흐림 — 글자 판독 불가 위험' : '🟢 사진 상태 양호'); if (collabActive()) { try { uploadReceiptPhoto(rcId, compressPhotoDataUrl(img)); } catch (e) {} } }; img.src = fr.result; };
+    fr.onload = () => { const img = new Image(); img.onload = () => {
+      const res = analyzePhoto(img);
+      if (slot === 2) { r.photo2Thumb = res.thumb; r.photo2Check = {blur: res.blur, edge: res.edge, variance: res.variance}; }
+      else { r.photoThumb = res.thumb; r.photoCheck = {blur: res.blur, edge: res.edge, variance: res.variance}; }
+      save(); render();
+      toast((slot === 2 ? '보조 증빙 사진 — ' : '') + (res.edge ? '🔴 잘림 — 다시 촬영' : res.blur ? '🟡 흐림 — 전자영수증 추가 첨부 권장' : '🟢 사진 상태 양호'));
+      if (slot === 1 && collabActive()) { try { uploadReceiptPhoto(rcId, compressPhotoDataUrl(img)); } catch (e) {} }
+    }; img.src = fr.result; };
     fr.readAsDataURL(file);
   },
   openPrint(rcId){ ui.printReceipt = rcId; renderPrint(); },
@@ -2163,6 +3603,16 @@ const App = {
   doPrint(){ window.print(); },
 
   /* ---------- v1.1.0 팀 공유 동작 ---------- */
+  addAuditComment(){
+    if (!guard('comment')) return;
+    const ta = $('auditCommentText'); const text = ta ? ta.value.trim() : '';
+    if (!text) { toast('감사 의견을 입력하세요'); return; }
+    if (!Array.isArray(st.comments)) st.comments = [];
+    const c = collabState(); const rm = roleMeta();
+    st.comments.push({ id: uid(st, 'cm'), eventId: '__audit__', text, author: c.email || st.settings.deviceName || '이 기기', authorUid: c.uid || '', role: currentRole(), roleLabel: rm.label, createdAt: nowStamp() });
+    logAudit('감사 의견', text.slice(0, 40));
+    save(); render(); toast('감사 의견을 남겼습니다');
+  },
   addComment(evId){
     if (!guard('comment')) return;
     const ta = $('newCommentText'); const text = ta ? ta.value.trim() : '';
@@ -2276,7 +3726,7 @@ const App = {
     const nm = document.querySelector('[data-member-name="' + uidStr + '"]');
     const role = sel ? sel.value : '';
     const roleName = nm ? nm.value.trim() : '';
-    if (!['admin','editor','viewer'].includes(role)) { toast('역할을 고르세요'); return; }
+    if (!VALID_ROLES.includes(role)) { toast('역할을 고르세요'); return; }
     const m = (c.members || []).find(x => x.uid === uidStr);
     if (m) { m.role = role; m.roleName = roleName; c.members = c.members.map(x => x.uid === uidStr ? Object.assign({}, x, {role, roleName}) : x); }
     logAudit('역할 변경', (m && m.email ? m.email : uidStr) + ' → ' + (ROLE_META[role] ? ROLE_META[role].label : role) + (roleName ? ' (' + roleName + ')' : ''));
@@ -2318,6 +3768,7 @@ document.addEventListener('click', async (e) => {
 function bindEvents(){
   const fi = $('fileImport'); if (fi) fi.addEventListener('change', () => { if (fi.files && fi.files[0]) App.handleImportFile(fi.files[0]); });
   const pi = $('photoInput'); if (pi) pi.addEventListener('change', () => { if (pi.files && pi.files[0]) App.handlePhotoFile(pi.files[0]); });
+  const bi = $('bankCsvInput'); if (bi) bi.addEventListener('change', () => { if (bi.files && bi.files[0]) App.handleBankCsvFile(bi.files[0]); });
 }
 
 /* 테스트·확장용 API */
@@ -2330,7 +3781,17 @@ window.Council = {
   calcDeadlineDate, holidayMap, isBiz, ddayLabel, nextReceiptNo, checkReceipt, receiptSignDeadline,
   deadline(anchor, dir, count){ return calcDeadlineDate(anchor, {direction: dir, count: count}, holidayMap(st.rulepack)); },
   buildLedgerBlock, buildDocBlock, buildApprovalText, buildNotice, buildPlanBlock, stdFileName, stdPath, maskState, maskText,
-  loadSample, applySample, exportJSON(kind){ return App.exportJSON(kind); }, setPhotoTarget(id){ ui.photoTarget = id; }, setImportMode(mode){ ui.importMode = mode; },
+  loadSample, applySample, exportJSON(kind){ return App.exportJSON(kind); }, setPhotoTarget(id, slot){ ui.photoTarget = id; ui.photoSlot = slot === 2 ? 2 : 1; }, setImportMode(mode){ ui.importMode = mode; },
+  buildA4Sheet,
+  duesByCohort(){ return duesMap(); }, duesExpected, duesStatus, duesMismatch, duesCohortOf,
+  fiscalYear, studyYears, cohortGrade, cohortGradeLabel, cohortDisplayName, normEntryYear, gradeLabelFor,
+  budgetPlan, specialBudgets, specialBudgetAmount, specialBudgetTotal, duesAllocation, budgetSummary,
+  presetEvents, presetBudgetRows, buildBudgetCsv,
+  kYoulifeDeadline, kYoulifeState, kYoulifeItems, kYoulifeSummary, isKYoulifeDoneRow, isKYoulifeDoneReceipt,
+  purposeTemplateKind, PURPOSE_TEMPLATES, buildPurposeTemplate, buildAiPrompt,
+  LEDGER_CSV_HEADERS, buildLedgerCsv, buildYearendPayload,
+  parseBankCsvText, reconcileBank, csvSplit,
+  get bankRecon(){ return ui.bankRecon; },
   collab: {
     META: ROLE_META,
     rulesText: COLLAB_RULES,

@@ -1,10 +1,11 @@
-# 학생회 자동화 v1.1.0 — 정적 PWA (학생회 사업·예산·감사 관리 + Firebase 팀 공유)
+# 학생회 자동화 v1.2.0 — 정적 PWA (학생회 사업·예산·감사 관리 + Firebase 팀 공유)
 
 > 정본 근거: `work/student_council_ocr/student_council_automation_blueprint.md`, `work/student_council_ocr/student_council_rules_and_forms.md`
 > 미라클(`@choiuyeong340`)과 의논한 실무 포인트(실수 3가지·아이디어 5가지·2026 사업 3건 역검증)를 규정·K-YOULIFE 필드와 합쳐 넣었다.
 
 **유지비 0원 · 서버 없음 · 로컬 저장(localStorage) 기본 · 규칙팩 JSON 분리 · 오프라인 동작**
-**v1.1.0 추가: 내 Firebase(Spark 무료, Firestore + Auth)만 붙여넣으면 켜지는 100% 범용 BYO 역할별 실시간 팀 공유**
+**v1.2.0 추가: A4 영수증 부착 양식 6줄 + 보조 증빙 2장 나란히(캡션) · 학번별 회비 규칙(`duesByCohort`)·`fiscalYear` 롤오버·`studyYears`·연간 배분 계산기 · 특별예산 편성(`specialBudgets`) · 주요 행사 6종 프리셋(`presetEvents`)+예산 배분표 · 전자장부/예산 배분표 Excel(CSV UTF-8 BOM) 원본/마스킹 · 통장 CSV 자동 대조 · K-YOULIFE 입력 마감 신호등 · 목적 및 취지 AI 추천글(BYO Gemini·템플릿·프롬프트 복사) · 5개 역할 RBAC 프리셋**
+**v1.1.0: 내 Firebase(Spark 무료, Firestore + Auth)만 붙여넣으면 켜지는 100% 범용 BYO 역할별 실시간 팀 공유**
 
 ---
 
@@ -13,73 +14,121 @@
 ```
 work/my-council-app/
   index.html                 앱 셸 (+ 내장 기본 규칙팩 JSON: id="rulepack-default", 헤더 동기화 칩)
-  styles.css                 초슬림 반응형 스타일 (라이트/다크, A4 인쇄 @media print, 팀 공유 카드)
+  styles.css                 초슬림 반응형 스타일 (라이트/다크, A4 인쇄 @media print, 팀 공유 카드, 예산 배분표·K-YOULIFE·AI 박스)
   app.js                     전체 로직 (기한 계산·채번·감사 점검·복사 블록·마스킹·백업·사진 분석
-                             + v1.1.0 RBAC·Firebase 동적 로드·실시간 동기화·코멘트·역할 미리보기)
-  sw.js                      서비스워커 (앱 셸 오프라인 캐시: my-council-app-v1.1.0)
+                             + v1.1.0 RBAC·Firebase 동적 로드·실시간 동기화·코멘트·역할 미리보기
+                             + v1.2.0 A4 6줄·회비/학년도 롤오버·연간 배분·특별예산·주요 행사 6종·CSV·통장 대조·K-YOULIFE·AI 추천글·5개 역할)
+  sw.js                      서비스워커 (앱 셸 오프라인 캐시: my-council-app-v1.2.0)
   manifest.webmanifest       PWA 설치 정보 (standalone, 아이콘 192/512/SVG)
   icons/icon-192.png, icon-512.png, icon.svg
   presets/
-    rulepack_gyeongnam_localcreator_2026.json   기본 규칙팩(내보내기용 정본과 동일)
+    rulepack_gyeongnam_localcreator_2026.json   기본 규칙팩(내보내기용 정본과 동일 · duesByCohort/fiscalYear/defaultFreshmanDues/studyYears/specialBudgets/presetEvents 포함)
     sample_2026_masked.json                     2026 실제 사업 3건 비식별 역검증 데이터(옵션 버튼용)
-  firebase/                  ★ v1.1.0 — 그대로 복사/붙여넣기 해서 배포하는 보안 규칙·안내
-    firestore.rules                             RBAC Firestore 규칙(로그인 + members/{uid}.role)
-    storage.rules                               Storage 규칙(영수증 사진, 역할 확인)
+  firebase/                  ★ 그대로 복사/붙여넣기 해서 배포하는 보안 규칙·안내 (v1.2.0 5개 역할 기준)
+    firestore.rules                             5개 역할 RBAC Firestore 규칙(canonRole 하위 호환 매핑)
+    storage.rules                               Storage 규칙(영수증 사진, 5개 역할 확인)
     SETUP_GUIDE_KO.md                           초보자용 3단계 가이드(정확한 버튼명)
   tools/build_sample.py      예시 데이터·규칙팩 JSON 생성 + 합계 검산 스크립트
   make_icons.py              아이콘 생성 스크립트
-  verify_v100.py             v1.0.0 회귀 전수 검증 (115개 항목, v1.1.0 에서도 115/115 PASS)
-  verify_v110_collab.py      v1.1.0 팀 공유·RBAC 검증 (101개 항목, Playwright 헤드리스)
+  verify_v100.py             v1.0.0 회귀 전수 검증 (115개 항목, v1.2.0 에서도 115/115 PASS)
+  verify_v110_collab.py      v1.1.0 팀 공유·RBAC 검증 (101개 항목, v1.2.0 에서도 101/101 PASS)
+  verify_v120.py             v1.2.0 검증 (188개 항목: A4 6줄·보조증빙 2장·회비/학년도 롤오버·연간 배분·특별예산·
+                             주요 행사 6종·CSV BOM/마스킹·통장 CSV 대조·K-YOULIFE 신호등·목적 및 취지 AI 추천글·5개 역할 RBAC)
   .nojekyll                  GitHub Pages 그대로 서빙용
 ```
 
-## 2. v1.1.0 — Firebase 팀 공유 (핵심 설계)
+## 2. v1.2.0 새 기능 (2026 실제 `인수장부` 점검 결과 기반)
 
-### 2.1 100% 범용 BYO (Bring Your Own Firebase)
+### 2.1 A4 영수증 부착 양식 — 6줄 + 보조 증빙 2장 나란히 + 캡션
+- 상단 6줄 정확 포맷: **행사명 / 내용 / 지출처 / 지출일 / 금액 / 영수증번호** (`@media print` A4 1쪽, 결제 라벨은 별도 `k2`).
+- 하단 영수증 이미지 슬롯 **최대 2장 나란히**: `영수증 사진`(슬롯 1·클라우드 업로드) + `보조 증빙`(슬롯 2·배달주문서/카드전표/전자영수증 등) — 각 슬롯 아래 **한 줄 캡션** 입력·인쇄 반영
+  (예: `배달시 영수증`, `출력 상태가 흐릿하여 전자영수증 추가 첨부`).
+- 390px 미리보기는 폭에 맞게 축소, 인쇄 미디어에서는 `#printRoot`만 표시. 검증 산출물 `tool-results/pwa_council_v120_receipt_a4.pdf`(1쪽).
+
+### 2.2 학번별 회비 규칙 · 학년도 롤오버 · 연간 배분 계산기 (규칙팩 범용)
+- `rulepack.duesByCohort`: 기본 프리셋 `{"24학번":75000,"25학번":75000,"26학번":150000,"27학번":150000}` — ④ 설정에서 학번 이름·금액 자유 추가/수정/삭제.
+- `rulepack.fiscalYear`(기준 학년도, 기본 2026) · `rulepack.studyYears`(재학년수 기준, 기본 3) · `rulepack.defaultFreshmanDues`(신입생 기본 회비 150,000) 모두 편집 가능.
+- **학년 자동 계산**: `grade = fiscalYear − 입학년도 + 1` (26학번 → 2026년 1학년 · 2027년 2학년 · 2028년 3학년).
+- **졸업 학번 자동 제외**: `grade > studyYears` → `졸업(배분 제외)` 배지, 연간 배분 합계에서 제외. (예: `studyYears=3`, `fiscalYear=2027` → 24학번 제외 · 25/26/27학번 포함 / `fiscalYear=2028` → 25학번 제외 · 26/27/28학번 포함)
+- **신입생 학번 자동 생성**: 기준 학년도를 올렸을 때 `fiscalYear % 100`학번(예: 27학번, 28학번)이 목록에 없으면 자동으로 행 추가(회비=`defaultFreshmanDues`, 인원수 0).
+- **연간 배분 계산기 카드**(③ 감사): 학번별 인원수 입력 → `학번별 합계 = 인원 × 회비`, `연간 배분액 = (인원 × 회비) ÷ studyYears`, `총 연간 가용액 = Σ 연간 배분액`.
+- 가용 예산 1줄 요약: `이월금 + 올해 수납액(전자장부 수입 합계) − 특별예산 = 일반 행사 배분 가능액`.
+- `fiscalYear`·`studyYears`·인원수를 바꾸면 즉시 모든 라벨·졸업 제외·배분액이 재계산된다.
+
+### 2.3 특별예산 편성 (`rulepack.specialBudgets`)
+- `목적명 · 인원/수량 · 단가 → 금액 자동(수량 × 단가)` 자유 추가/수정/삭제. 기본 예시: `과티 제작·배부 20명 × 30,000원 = 600,000원`.
+- 총 가용 예산에서 특별예산을 먼저 별도 표시하고 **`특별예산 제외 일반 행사 배분 가능액`** 1줄 실시간 계산.
+
+### 2.4 주요 행사 6종 프리셋 (`rulepack.presetEvents`) + 예산 배분표
+- `미래라이프대학 체육대회 · 로컬크리에이터학과 종강총회 · 경남대학교 축제 · 로컬브랜딩 현장체험 및 탐구 · 입학식 · 졸업식`
+  (④ 설정에서 이름 자유 추가/수정/삭제).
+- 행사별 **원클릭 `＋ 행사 추가`**(행사+문서 4종 자동 생성, `presetName` 연결, 배정 예산→`budgetPlanned`) / 이미 만들었으면 `행사 열기 ›`.
+- 행사별 **배정 예산** 입력 → `배정 합계 vs 가용 예산 잔여액` 실시간 표시(초과 시 🔴 배지) + **집행(전자장부 지출) 자동 연동** → 잔액 = 배정 − 집행.
+
+### 2.5 전자장부·예산 배분표 Excel(CSV UTF-8 BOM) 1클릭 내보내기
+- ③ 감사 전자장부 요약 상단과 ④ 설정 백업에 `📊 엑셀(CSV) 내보내기` · `🔒 마스킹 엑셀(CSV) 내보내기` · `📊 예산 배분표 CSV` 버튼.
+- BOM(`\uFEFF`) + CRLF로 한국어 윈도우 Excel 글자 깨짐 0.
+- 전자장부 컬럼: `번호, 거래분류, 거래일자, 행사명, 통장내역, 품목상세, 영수증번호, 거래금액, 비고/기한미준수` + 하단 `수입총액 · 지출총액 · 합계` 행.
+- 마스킹본: 이름 `○○○` · 연락처 `010-****-3333` · 계좌 `207-****-****-**` (전화 마스킹이 계좌를 잘못 먹지 않도록 lookaround 처리).
+- **예산 배분표 CSV**: `[특별예산] · [학번별 회비 · 연간 배분] · [주요 행사 배분] · [가용 예산 요약]` 4개 섹션.
+- **연말 인수인계**: `📦 2026~2027 결산+규칙팩 JSON` (`council_yearend_2026-2027_YYYY-MM-DD.json`, schema `council-yearend/1.0` — rulepack·duesByCohort·duesStatus·ledgerTotals·행사 결산·state).
+
+### 2.6 통장 거래내역(CSV) 자동 대조 — 읽기 전용 비교
+- `🏦 통장 CSV 불러오기` → 날짜/적요/입금/출금 자동 파싱. 헤더 유연 매칭(`거래일/일자`, `적요/통장내역/내용`, `입금/예금하신금액`, `출금/찾으신금액`, `잔액`, 단일 `거래금액`+`입출금` 폴백), 구분자 자동(쉼표/탭/세미콜론), UTF-8 → 깨짐 시 EUC-KR 재디코딩.
+- 전자장부와 자동 매칭: `🟢 일치 / 🟡 금액 차이 / 🔴 통장에만 있음(누락 의심) / ⚪ 장부에만 있음` 1줄 배지 + 상세 목록. **장부는 바뀌지 않음**.
+
+### 2.7 K-YOULIFE 입력 마감 D-day 신호등 배지
+- 모든 수입·지출(전자장부 행·영수증 카드)에 거래일 기준 `rulepack.deadlines.ledger_entry`(당일 포함 N번째 영업일 23:29, 주말·공휴일 제외) 마감을 계산.
+- 🟢 여유(3영업일+): `K-YOULIFE D-N (마감 MM-DD 23:29 · 영업일)` · 🟡 임박(D-2~D-DAY): `K-YOULIFE 마감 임박 · D-N` / `오늘 23:29 마감!` · 🔴 초과: `기한 미준수 (+N일 경과 · 달력일)` · ☑ `완료`.
+- 1탭 `kYoulifeEntered` 체크박스(전자장부 목록·K-YOULIFE 대기 목록·영수증 카드) → 완료 배지 전환·집계 제외. 상단 요약 칩 `입력 대기 N건 · 임박/초과 M건` + 🟢🟡🔴☑ 카운트, 마감 영업일 수를 바꾸면 즉시 재계산.
+- 샘플의 기존 영수증(`ledgerEntered=true`)은 완료로 집계된다.
+
+### 2.8 목적 및 취지 ✨ AI 추천글 (BYO Gemini + 오프라인 템플릿 + 프롬프트 복사)
+- 행사 워크스페이스 **① 기획안**에 `행사장소 · 대상인원 · 시작일 · 종료일 · 예산(원) · 목적 및 취지` 필드와 K-YOULIFE 사업계획서 복사 블록 연동(`사업 내용(목적 및 취지)`).
+- 목적 및 취지 바로 위 버튼 3종:
+  1. `✨ Gemini 추천글 생성` — **BYO Gemini 키**(④ 설정 → ✨ AI 추천글, **이 기기 localStorage `council_app_v1_gemini_key`에만 저장**·상태/백업 JSON 미포함·하드코딩 없음). 도입 1~2문장 + `1. 핵심목적: ... 2. ... 3. ... 4. ...` 형식으로 생성 → 미리보기 → `✔ 이 글로 적용` 1탭. 키가 없으면 친절한 안내 + 아래 옵션 버튼을 바로 표시(크래시 없음).
+  2. `📝 기본 템플릿 채우기` — 오프라인 즉시: `체육대회 / 종강총회·종강페스타 / 대학교 축제 / 로컬브랜딩 현장체험 / 입학식 / 졸업식 + 일반 행사 fallback`, 장소·대상 자동 치환 후 수정 가능.
+  3. `📋 AI 프롬프트 복사` — 행사명·장소·대상·예산·키워드가 치환된 질문 프롬프트를 클립보드로 복사(무료 제미나이/ChatGPT 웹용).
+
+## 3. v1.1.0 — Firebase 팀 공유 · 5개 역할 RBAC 프리셋
+
+### 3.1 100% 범용 BYO (Bring Your Own Firebase)
 - 저장소에는 **키·프로젝트 ID가 하나도 없다**. 사용자가 **④ 설정 → ☁️ 팀 공유 (Firebase · 실시간 · BYO)** 에
   자기 Firebase 프로젝트의 `firebaseConfig`를 붙여넣으면 그 자리에서 팀 공유 모드로 전환된다.
-- **Firebase를 연결하지 않은 사용자는 v1.0.0과 100% 동일**하게 `localStorage` 오프라인 모드로 동작한다.
-  Firebase JS SDK(`https://www.gstatic.com/firebasejs/11.6.0/...`)는 **연결 버튼을 누른 뒤에만 동적 import** 하므로
-  초기 로딩 속도·오프라인 캐시·콘솔 무오류가 그대로다.
-- 요금제는 **Spark(무료)** 만 쓴다. 영수증 사진은 올리기 전에 브라우저에서 **긴 변 1280px · JPEG q0.75** 로 압축한다
-  (`Council.collab.compressPhotoDataUrl`). 기존 로컬 base64 썸네일(`photoThumb`)과 호환 유지.
+- **Firebase를 연결하지 않은 사용자는 로컬 `localStorage` 오프라인 모드로 동작**한다(v1.0.0과 동일).
+  Firebase JS SDK(`https://www.gstatic.com/firebasejs/11.6.0/...`)는 **연결 버튼을 누른 뒤에만 동적 import**.
+- 요금제는 **Spark(무료)**. 영수증 사진은 브라우저에서 **긴 변 1280px · JPEG q0.75** 로 압축(`Council.collab.compressPhotoDataUrl`).
 
-### 2.2 역할별 권한 (RBAC) — 3단계 + 승인 대기 + 역할명 표시
-| 역할 | 할 수 있는 일 | 막히는 일 |
-|---|---|---|
-| `admin` (회장) | 전체 편집, 규칙팩 수정, 팀원 역할 변경·승인, 삭제, 백업/복원, 첫 업로드 | — |
-| `editor` (부회장·총무) | 행사·예산·영수증·결산·공지 작성/수정, 할 일 완료, 코멘트 | 팀원 역할 변경, 규칙팩 수정, 삭제, 백업/복원 |
-| `viewer` (교수님·대의원) | 읽기 전용 보기, **민감정보 마스킹(기본 켜짐)**, **확인·승인 코멘트** | 모든 편집·추가·삭제 |
-| `pending` | 승인 대기 화면만 보임(자료 접근 불가) | 자료 읽기까지 차단(보안 규칙) |
+### 3.2 확정 5개 역할 권한표 (회장이 팀원 역할 관리에서 언제든지 변경)
+| 역할 | 표시 | 할 수 있는 일 | 막히는 일 |
+|---|---|---|---|
+| `president` (기존 `admin`) | 회장 | **모든 권한** — 편집·삭제·규칙팩·팀원 역할 변경·백업·감사·의견 | — |
+| `treasurer` (기존 `editor`) | 총무부장 | **수입·지출 입력 / 출력(CSV·A4 인쇄·복사) / 수정** + 영수증 업로드·수정 + 할 일 완료 + 의견 + 감사 판정 | 삭제, 규칙팩 수정, 팀원 권한 변경, 백업 |
+| `vice_president` | 부회장 | **열람 + 의견 남기기** | 수정·삭제·감사 판정·규칙팩·역할 변경 |
+| `professor` (기존 `viewer`) | 교수님 | **열람 + 의견 + 민감정보 자동 마스킹 기본 켜짐** | 수정·삭제·감사 판정 |
+| `delegate` | 대의원 | **열람 + 수입·지출 의견 + 감사**(감사 탭 판정·지적 코멘트) | 장부·행사·영수증 수정·삭제 |
+| `pending` | 승인 대기 | 승인 대기 화면만 | 자료 읽기까지 차단(보안 규칙) |
 
-- 역할 옆 **표시 역할명**(예: `editor` + "총무", `viewer` + "교수님")을 저장해 카드·코멘트에 함께 보여 준다.
-- UI(버튼 숨김·입력 잠금)와 **동작 가드**, 그리고 **Firestore/Storage 보안 규칙(서버 강제)** 3중으로 막는다.
-- `④ 설정 → 팀 공유` 의 **🧪 역할 미리보기** 로 Firebase 없이도 admin/editor/viewer/pending 화면을 연습할 수 있다
-  (실제 팀 연결 중에는 잠기고, 서버 규칙은 이 미리보기와 무관하게 항상 강제된다).
+- **하위 호환 매핑**: `admin→president`, `editor→treasurer`, `viewer→professor` (기존 저장본·회원 문서·미리보기 키 그대로 동작).
+- **역할 변경 UI**: 회장이 팀원 역할 드롭다운(회장·총무부장·부회장·교수님·대의원·승인 대기)에서 언제든 변경 저장, `auditLogs` 기록.
+- **미리보기**: `🧪 역할 미리보기` 버튼 6종(🏛 회장 · 💰 총무부장 · 🤝 부회장 · 🎓 교수님 · 🔍 대의원 · ⏳ 승인대기) + 해제.
+- UI(버튼 숨김·입력 잠금) + 동작 가드(`perm`) + **Firestore/Storage 보안 규칙(서버 강제)** 3중 차단.
+- 감사 탭에 **💬 감사 의견 · 지적 코멘트** 카드(모든 승인 역할 작성 가능 · 감사 판정 셀렉트는 회장·총무부장·대의원 활성).
 
-### 2.3 보안 규칙 (`firebase/firestore.rules`, `firebase/storage.rules`)
-- 로그인 필수 + `organizations/{orgId}/members/{uid}.role` 검증:
-  - 읽기 `admin·editor·viewer` / 쓰기 `admin·editor` / 삭제·역할 변경·규칙팩 `admin` / `pending` 은 읽기도 불가
-  - 팀 개설: `createdBy == request.auth.uid` 인 사람만 `admin` member 생성
+### 3.3 보안 규칙 (`firebase/firestore.rules`, `firebase/storage.rules`)
+- 로그인 필수 + `organizations/{orgId}/members/{uid}.role` 검증, `canonRole(r)` 로 하위 호환 별칭 매핑:
+  - 읽기 `president·treasurer·vice_president·professor·delegate`(+ 기존 admin/editor/viewer) / 쓰기 `president·treasurer` / 삭제·역할 변경·규칙팩 `president` / 감사 판정 `president·treasurer·delegate` / `pending` 은 읽기도 불가
+  - 팀 개설: `createdBy == request.auth.uid` 인 사람만 `president`(또는 기존 `admin`) member 생성
   - 팀 합류: 본인 member 문서를 `pending` 으로만 생성, **초대 코드 일치를 규칙에서 검증**
-  - 코멘트: 읽기 가능한 역할이면 본인 이름(`authorUid == auth.uid`)으로 작성 가능
-  - `auditLogs`: 추가만 가능, 수정·삭제 불가
-- 앱의 **📋 Firestore 규칙 복사 / 📋 Storage 규칙 복사** 버튼(클립보드)과 파일 내용은 100% 동일(검증 C8).
-- 초보자용 **3단계 가이드 카드**(프로젝트 생성 → Auth/Firestore/Storage 켜기 → Config 붙여넣기 + 규칙 게시)가
-  설정 화면 안에 있고, 같은 내용이 `firebase/SETUP_GUIDE_KO.md` 에도 있다.
+  - 코멘트: 읽기 가능한 역할이면 본인 이름(`authorUid == auth.uid`)으로 작성 가능 · `auditLogs`: 추가만 가능, 수정·삭제 불가
+- 앱의 **📋 Firestore 규칙 복사 / 📋 Storage 규칙 복사** 내용과 파일은 100% 동일(검증 C8·RB43).
+- 초보자용 **3단계 가이드 카드** + `firebase/SETUP_GUIDE_KO.md`.
 
-### 2.4 동기화·충돌 안전장치
-- Firestore 구조(문서 단위 분리로 동시 편집 충돌 최소화):
-  `organizations/{orgId}/events/{id}`, `docs/{id}`, `receipts/{id}`, `ledger/{id}`, `audits/{id}`, `org/{id}`,
-  `todos/{id}`, `comments/{id}`, `rulepack/current`, `meta/settings`, `members/{uid}`, `auditLogs/{id}`
-- **로컬 → 클라우드 첫 업로드(마이그레이션)** 버튼(관리자 전용). 클라우드가 비어 있을 때는 로컬 자료를 지우지 않는다.
-- **실시간 연결 상태 칩**(헤더): `💾 로컬 전용` / `⏳ 연결 중` / `🔑 로그인 필요` / `🟢 실시간 동기화 중` /
-  `🟡 오프라인 대기` / `🔴 권한 오류` / `⏳ 승인 대기` / `🧪 미리보기 · …` (`data-sync-state` 속성).
-- **초대/공유 링크**: `https://sajo2210-star.github.io/my-council-app/?join=<orgId>` (+ 6자리 초대 코드).
-  링크로 들어오면 설정 탭의 팀 공유 카드가 열리고 팀 ID가 채워진다.
-- 변경은 `save()` 마다 0.5초 디바운스로 **바뀐 문서만** `setDoc`/`deleteDoc`, 원격 스냅샷은 컬렉션 단위로 병합.
+### 3.4 동기화·충돌 안전장치
+- Firestore 구조(문서 단위 분리): `events/{id}`, `docs/{id}`, `receipts/{id}`, `ledger/{id}`, `audits/{id}`, `org/{id}`, `todos/{id}`, `comments/{id}`, `rulepack/current`, `meta/settings`, `members/{uid}`, `auditLogs/{id}`.
+- **로컬 → 클라우드 첫 업로드(마이그레이션)** 버튼(회장 전용). **실시간 연결 상태 칩**(`data-sync-state`) · **초대/공유 링크** `?join=<orgId>` + 6자리 초대 코드 · 0.5초 디바운스 문서 단위 동기화.
 
-## 3. v1.0.0 기능 (그대로 유지)
+## 4. v1.0.0 기능 (그대로 유지)
 
 | # | 기능 | 화면 |
 |---|---|---|
@@ -89,10 +138,10 @@ work/my-council-app/
 | 4 | **K-YOULIFE 1클릭 복사** — 전자장부 행·발신문서 4종·사업계획서·승인 요청·공지(3줄+전체) + 작성 가능 시간 칩 | 워크스페이스 각 단계 |
 | 5 | **전자장부 요약** — 수입·지출·잔액 실시간 합계 + 통장 잔액 일치 체크, 기한 미준수 누적 경고 | ③ 감사 · ④ 설정 |
 | 6 | **백업/복원(JSON)** — 내부 원본 vs 공유용 마스킹본, 규칙팩 JSON, 🔒 마스킹 뷰 | ④ 설정 |
-| 7 | **PWA** — manifest, 서비스워커 오프라인 캐시(`my-council-app-v1.1.0`), 아이콘, 하단 버전 `v1.1.0` | 전역 |
-| 8 | **확인·승인 코멘트** (v1.1.0) — 워크스페이스 하단, 읽기 전용도 의견 작성 가능 | 워크스페이스 |
+| 7 | **PWA** — manifest, 서비스워커 오프라인 캐시(`my-council-app-v1.2.0`), 아이콘, 하단 버전 `v1.2.0` | 전역 |
+| 8 | **확인·승인 코멘트** — 워크스페이스 하단, 읽기 전용도 의견 작성 가능 (+ v1.2.0 감사 의견 카드) | 워크스페이스 · ③ 감사 |
 
-## 4. 2026 실제 사업 3건 역검증 결과 (자동 검증이 매번 확인)
+## 5. 2026 실제 사업 3건 역검증 결과 (자동 검증이 매번 확인)
 
 | 항목 | 기대값 | 앱 결과 |
 |---|---|---|
@@ -106,7 +155,7 @@ work/my-council-app/
 | 전자장부 | 수입 3,525,146 / 지출 1,436,500 / 합계 2,088,646 = 통장 해지 2,088,646 | 일치 |
 | 기한 미준수 누적 | 2건 → 경고 아님, 4건부터 🔴 | 일치 |
 
-## 5. 로컬 실행 · 검증
+## 6. 로컬 실행 · 검증
 
 ```bash
 # 로컬 서버 (아무 포트)
@@ -116,47 +165,49 @@ cd work/my-council-app && python3 -m http.server 8080
 # v1.0.0 회귀 전수 검증 (115개 항목)
 cd work && ./pw my-council-app/verify_v100.py
 
-# v1.1.0 팀 공유·RBAC 검증 (101개 항목: 3단계 가이드·규칙 복사·잘못된 config·초대 링크·
-# 상태 칩·admin/editor/viewer/pending 시뮬레이션·마스킹·코멘트·390/768/1280 넘침·콘솔 오류 0)
+# v1.1.0 팀 공유·RBAC 검증 (101개 항목)
 cd work && ./pw my-council-app/verify_v110_collab.py
+
+# v1.2.0 검증 (188개 항목: A4 6줄+보조증빙 2장+PDF 1쪽 · 학번별 회비/학년도 롤오버/연간 배분 ·
+# 특별예산 · 주요 행사 6종+배분표 · CSV BOM/마스킹/예산 배분표 · 통장 CSV 대조 · K-YOULIFE 신호등 ·
+# 목적 및 취지 AI 추천글(템플릿 6종·프롬프트·Gemini 키 미입력 안내) · 5개 역할 RBAC · 390/768/1280 넘침 0 · 오류 0)
+cd work && ./pw my-council-app/verify_v120.py
 ```
 
 검증 산출물 (workspace `tool-results/`):
 - `pwa_council_v100_*` (v1.0.0 회귀 스크린샷·PDF·결과 JSON)
-- `pwa_council_v110_collab_390_dark.png` — 390px 다크, ④ 설정 팀 공유 카드(3단계 가이드·규칙 복사 버튼)
-- `pwa_council_v110_viewer_390_light.png` — 390px 라이트, 읽기 전용(viewer) 워크스페이스(마스킹·읽기 전용 배너)
-- `pwa_council_v110_collab_results.json` (항목별 PASS/FAIL)
+- `pwa_council_v110_collab_390_dark.png` · `pwa_council_v110_viewer_390_light.png` · `pwa_council_v110_collab_results.json`
+- `pwa_council_v120_a4_dual.png` — A4 6줄 + 보조 증빙 2장 나란히 + 캡션
+- `pwa_council_v120_dues_csv_390_dark.png` — 390px 다크, 전자장부 요약·CSV 버튼·통장 대조·K-YOULIFE 신호등
+- `pwa_council_v120_receipt_a4.pdf` — A4 1쪽 인쇄 PDF
+- `pwa_council_v120_results.json` (188개 항목 PASS/FAIL)
 
-## 6. 데이터·개인정보
+## 7. 데이터·개인정보
 
 - 로컬 모드: 모든 자료는 브라우저 `localStorage`(`council_app_v1_state`)에만 저장 — 서버·외부 API 없음.
 - 팀 공유 모드: `firebaseConfig`(공개용 웹 설정)는 이 기기 `localStorage` 에만 저장하고 저장소에는 넣지 않는다.
-  자료는 **사용자 자신의** Firestore/Storage(서울 리전 권장)로만 전송된다.
+- **Gemini API 키(BYO)**: 이 기기 `localStorage`(`council_app_v1_gemini_key`)에만 저장 · 상태/백업 JSON/팀 동기화에 포함되지 않음 · 하드코딩 없음 · Gemini 호출 때만 Google API로 전달.
 - 2026 예시 데이터는 비식별 요약(실명·연락처·계좌 없음, 금액·날짜·번호만 실제 값).
-- 내보내기 2종: `council_internal_YYYY-MM-DD.json`(내부 원본) / `council_masked_YYYY-MM-DD.json`(공유용 마스킹본).
-- 읽기 전용(viewer) 화면은 이름 `○○○` · 연락처 `010-****-5678` · 계좌 `207-****-****-**` 로 기본 마스킹된다
-  (설정의 "읽기 전용 자동 마스킹" 옵션으로 끌 수 있음).
+- 내보내기: `council_internal_YYYY-MM-DD.json` / `council_masked_YYYY-MM-DD.json` / `council_ledger_YYYY-MM-DD.csv` / `council_ledger_masked_YYYY-MM-DD.csv` / `council_budget_YYYY-MM-DD.csv` / `council_yearend_2026-2027_YYYY-MM-DD.json`.
+- 교수님(읽기 전용) 화면은 이름 `○○○` · 연락처 `010-****-5678` · 계좌 `207-****-****-**` 로 기본 마스킹(설정 옵션으로 끌 수 있음).
+- 회비 현황 카드에는 입금자 실명 등 개인정보를 표시하지 않는다(집계만).
 
-## 7. 배포 (GitHub Pages)
+## 8. 배포 (GitHub Pages)
 
 - 저장소 `sajo2210-star/my-council-app` — **GitHub Pages 소스는 `gh-pages` 브랜치**.
 - 커밋 후 반드시 **`git push origin main` 과 `git push origin main:gh-pages` 를 둘 다** 실행해야 라이브에 반영된다.
 - 라이브: <https://sajo2210-star.github.io/my-council-app/>
 - 아이폰·태블릿: Safari에서 주소 열기 → 공유 → **홈 화면에 추가** (standalone 설치, 오프라인 동작).
-- 실서버 스모크: `work/pw work/verify_council_live_smoke.py` (v1.1.0 기준 29개 항목).
+- 실서버 스모크: `work/pw work/verify_council_live_smoke.py` (v1.2.0 기준).
 
-## 8. 실제 Firebase 프로젝트로 팀 공유를 켜는 순서 (우영님용 요약)
+## 9. 실제 Firebase 프로젝트로 팀 공유를 켜는 순서 (우영님용 요약)
 
 1. **프로젝트 만들기** — `console.firebase.google.com` → 프로젝트 추가 → 이름 입력 → 만들기.
-2. **Auth·Firestore·Storage 켜기** — 빌드 → Authentication(이메일/비밀번호 사용 설정) → Firestore Database(프로덕션 모드·서울)
-   → (사진 올리면) Storage 시작하기.
-3. **firebaseConfig 붙여넣기 + 규칙 게시** — ⚙️ 프로젝트 설정 → 내 앱 → `</>` 웹 앱 → firebaseConfig 복사 →
-   앱 ④ 설정 → ☁️ 팀 공유에 붙여넣고 [🔌 Firebase 연결] → [📋 Firestore 규칙 복사]를 Firestore 규칙 탭에 붙여넣고 [게시]
-   (Storage 규칙도 같은 방법) → 이메일로 계정 만들기 → [⬆ 로컬 데이터를 클라우드로 첫 업로드].
+2. **Auth·Firestore·Storage 켜기** — 빌드 → Authentication(이메일/비밀번호 사용 설정) → Firestore Database(프로덕션 모드·서울) → (사진 올리면) Storage 시작하기.
+3. **firebaseConfig 붙여넣기 + 규칙 게시** — ⚙️ 프로젝트 설정 → 내 앱 → `</>` 웹 앱 → firebaseConfig 복사 → 앱 ④ 설정 → ☁️ 팀 공유에 붙여넣고 [🔌 Firebase 연결] → [📋 Firestore 규칙 복사]를 Firestore 규칙 탭에 붙여넣고 [게시] (Storage 규칙도 같은 방법) → 이메일로 계정 만들기 → [⬆ 로컬 데이터를 클라우드로 첫 업로드].
 
 자세한 버튼명·문제 해결은 `firebase/SETUP_GUIDE_KO.md` 참고.
 
-## 9. 범위 밖(다음 로드맵)
+## 10. 범위 밖(다음 로드맵)
 
-학생회비 입금내역 CSV 대조, 영수증 OCR 자동 입력(BYO 키), 회의 전사 → 회의록·할 일 자동 추출, 감사 제출철 자동 패키징(병합 PDF),
-연말 인수인계 스냅샷, 암호 잠금(vaultLock), 실시간 공동 편집(문서 필드 단위 머지).
+영수증 OCR 자동 입력(BYO 키), 회의 전사 → 회의록·할 일 자동 추출, 감사 제출철 자동 패키징(병합 PDF), 암호 잠금(vaultLock), 실시간 공동 편집(문서 필드 단위 머지).

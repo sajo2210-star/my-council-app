@@ -1,12 +1,14 @@
 rules_version = '2';
 
-// 학생회 자동화 v1.1.0 — Storage 보안 규칙 (영수증 사진)
+// 학생회 자동화 v1.2.0 — Storage 보안 규칙 (영수증 사진 · 5개 역할 RBAC)
 // ④ 설정 → 팀 공유(Firebase) → "Storage 규칙 복사" 버튼으로 복사해
 // Firebase 콘솔 → Storage → 규칙 탭에 붙여넣고 [게시]하세요.
 //
 // 경로: organizations/{orgId}/receipts/{receiptId}.jpg
 // 사진은 올리기 전에 브라우저에서 긴 변 1280px · JPEG 품질 0.75 로 압축합니다(무료 한도 절약).
 // 역할(role)은 Firestore 의 organizations/{orgId}/members/{uid}.role 을 그대로 확인합니다.
+// 확정 5개 역할: president(회장) · treasurer(총무부장) · vice_president(부회장) · professor(교수님) · delegate(대의원)
+// 하위 호환 별칭: admin→president, editor→treasurer, viewer→professor
 
 service firebase.storage {
   match /b/{bucket}/o {
@@ -21,15 +23,28 @@ service firebase.storage {
         : firestore.get(/databases/(default)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data.role;
     }
 
+    // 하위 호환 별칭 매핑 (admin→president, editor→treasurer, viewer→professor)
+    function canonRole(r) {
+      return r == 'admin' ? 'president' : r == 'editor' ? 'treasurer' : r == 'viewer' ? 'professor' : r;
+    }
+    // 승인된 5개 역할만 읽기 (교수님은 앱에서 자동 마스킹, 대의원·부회장은 열람)
+    function canRead(orgId) {
+      return canonRole(roleOf(orgId)) in ['president', 'treasurer', 'vice_president', 'professor', 'delegate'];
+    }
+    // 회장·총무부장만 영수증 업로드·수정
+    function canEdit(orgId) {
+      return canonRole(roleOf(orgId)) in ['president', 'treasurer'];
+    }
+
     match /organizations/{orgId}/receipts/{fileName} {
-      // 팀원(admin·editor·viewer)만 읽기
-      allow read: if roleOf(orgId) in ['admin', 'editor', 'viewer'];
-      // 편집자·관리자만 쓰기 (2MB 이하 이미지만)
-      allow write: if roleOf(orgId) in ['admin', 'editor']
+      // 승인된 팀원만 읽기
+      allow read: if canRead(orgId);
+      // 회장·총무부장만 쓰기 (2MB 이하 이미지만)
+      allow write: if canEdit(orgId)
         && request.resource.size < 2 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
-      // 삭제는 관리자만
-      allow delete: if roleOf(orgId) == 'admin';
+      // 삭제는 회장만 — 하위 호환: allow delete: if roleOf(orgId) == 'admin';
+      allow delete: if canonRole(roleOf(orgId)) == 'president';
     }
 
     // 그 밖의 경로는 모두 거부

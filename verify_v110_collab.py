@@ -85,7 +85,7 @@ def main():
         # ================= A. 부팅 · 로컬 전용 유지 =================
         print("\n[A] 부팅 · 로컬 전용 모드 유지")
         try:
-            check("A1 타이틀·하단 버전 v1.1.0", "학생회 자동화" in page.title() and page.locator("#version").inner_text().strip() == "v1.1.0")
+            check("A1 타이틀·하단 버전 v1.2.0", "학생회 자동화" in page.title() and page.locator("#version").inner_text().strip() == "v1.2.0")
             page.click("#btnOnboardDefault"); page.wait_for_timeout(250)
             chip = page.evaluate("({t: document.getElementById('topSync').textContent, s: document.getElementById('topSync').dataset.syncState, r: Council.collab.role})")
             check("A2 헤더 동기화 칩: 💾 로컬 전용 (data-sync-state=local)", chip["s"] == "local" and "로컬 전용" in chip["t"] and chip["r"] == "local", chip)
