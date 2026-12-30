@@ -24,7 +24,7 @@
     <span id="topMask" class="chip mask hidden">🔒 마스킹 뷰</span>
     <span id="topSaved" class="muted small">아직 저장 전</span>
     <span class="spacer"></span>
-    <span id="topSync" class="chip sync sync-local" data-sync-state="local" onclick="App.openCollab()" title="팀 공유 상태 — 눌러서 설정 열기">💾 로컬 전용</span>
+    <span id="topSync" class="chip sync sync-local" data-sync-state="local" onclick="App.go('settings')" title="팀 공유 상태 — 눌러서 설정 열기">💾 로컬 전용</span>
     <button class="icon-btn theme-btn" id="btnTheme" onclick="App.toggleTheme()" title="라이트 모드로 전환 (현재: 다크)" aria-label="라이트 모드로 전환 (현재: 다크)" aria-pressed="true">☀️ 라이트</button>
     <button class="icon-btn refresh-btn" id="btnRefresh" onclick="App.forceUpdateApp()" title="새로고침 · 최신 버전 확인" aria-label="새로고침 · 최신 버전 확인" aria-busy="false">🔄</button>
   </div>
@@ -35,7 +35,7 @@
 
 <footer class="app-footer" id="appFooter" aria-label="저작권 및 라이선스">
   <div class="app-footer-main">© 2026 최우영 · 경남대학교 로컬크리에이터학과 학생자치회 · MIT License (오픈소스, 누구나 자유롭게 사용)</div>
-  <div class="app-footer-sub">학생회 자동화 <span id="footerVersion"><span id="version">v1.2.4</span></span> · 오프라인 동작 · 광고·추적 없음</div>
+  <div class="app-footer-sub">학생회 자동화 <span id="footerVersion"><span id="version">v1.3.0</span></span> · 오프라인 동작 · 광고·추적 없음</div>
 </footer>
 
 <nav class="tabs" id="tabs" role="navigation" aria-label="주요 메뉴">

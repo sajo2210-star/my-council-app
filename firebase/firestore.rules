@@ -1,7 +1,7 @@
 rules_version = '2';
 
-// 학생회 자동화 v1.2.4 — Firestore 보안 규칙 (5개 역할 RBAC 프리셋 + 직위 지정 초대 invites)
-// ④ 설정 → 팀 공유(Firebase) → "Firestore 규칙 복사" 버튼으로 복사해
+// 학생회 자동화 v1.3.0 — Firestore 보안 규칙 (5개 역할 RBAC 프리셋 + 승인번호 6자리 초대 invites)
+// ④ 설정 → ⚙️ 고급 설정 (회장님·개발자용) → ☁️ 팀 공유 (Firebase · 실시간 · BYO) → "Firestore 규칙 복사" 버튼으로 복사해
 // Firebase 콘솔 → Firestore Database → 규칙 탭에 붙여넣고 [게시]하세요.
 //
 // 확정 5개 역할 (회장이 팀원 역할 관리에서 언제든지 변경 · v1.2.4 부터 이름·권한을 커스텀 직위로 수정·추가·삭제):
@@ -13,17 +13,19 @@ rules_version = '2';
 //   pending          승인 대기 — 아무 자료도 읽지 못함
 // 하위 호환 별칭: admin→president, editor→treasurer, viewer→professor
 //
-// v1.2.4 직위 지정 초대 (organizations/{orgId}/invites/{code}):
+// v1.3.0 승인번호 6자리 초대 (organizations/{orgId}/invites/{code}):
 //   { code, role: 'editor'|'viewer'|'pending', roleLabel, presetKey, canAudit, maskSensitive, createdBy, createdAt, active }
+//   · code 형식: 숫자 6자리(^[0-9]{6}$) 또는 기존 영문/숫자 코드(^[A-Z0-9]{4,12}$) 모두 허용
 //   · role 은 '권한 등급'만 저장한다 — admin(회장) 직위는 초대 문서로 절대 만들 수 없다.
 //   · 회장(admin)만 생성·수정·삭제·목록(list) 가능, 로그인 사용자는 단건 get 만 허용(무단 스캔 방지).
-//   · members/{uid} create 는 유효한 초대(active == true · role != 'admin')와 role·presetKey·roleLabel·canAudit·maskSensitive
-//     가 정확히 같을 때만 해당 권한 등급으로 즉시 생성 허용 — URL(?role=) 조작으로 권한 상승 불가.
+//   · 받는 사람은 익명 로그인(signInAnonymously · request.auth != null) 뒤 승인번호로 들어온다. (숫자 6자리 승인번호는 displayName 필수)
+//   · members/{uid} create 는 유효한 초대(active == true · role != 'admin')와 displayName · role · presetKey · roleLabel · canAudit · maskSensitive
+//     가 정확히 같을 때만 해당 권한 등급으로 즉시 생성 허용 — URL 조작으로 권한 상승 불가 · admin 자동 부여 절대 불가.
 //
 // 구조
 //   organizations/{orgId}                      팀 문서 (createdBy, name, inviteCode, rolePresets)
-//   organizations/{orgId}/members/{uid}        { role, roleName, roleLabel, presetKey, canAudit, maskSensitive, email }
-//   organizations/{orgId}/invites/{code}       직위 지정 초대 (v1.2.4)
+//   organizations/{orgId}/members/{uid}        { role, roleName, roleLabel, presetKey, canAudit, maskSensitive, email, displayName, joinedVia }
+//   organizations/{orgId}/invites/{code}       승인번호·직위 지정 초대 (v1.3.0)
 //   organizations/{orgId}/events/{id}          행사
 //   organizations/{orgId}/docs/{id}            기획안·예산안·결산안·결과보고서
 //   organizations/{orgId}/receipts/{id}        영수증
@@ -85,19 +87,24 @@ service cloud.firestore {
       allow update: if isAdmin(orgId) && request.resource.data.createdBy == resource.data.createdBy;
       allow delete: if false;
 
-      // ── v1.2.4 직위 지정 초대 (organizations/{orgId}/invites/{code}) ──
-      //   · 단건 get: 로그인 사용자(초대받은 사람이 코드로 자기 초대를 확인)
+      // ── v1.3.0 승인번호·직위 지정 초대 (organizations/{orgId}/invites/{code}) ──
+      //   · 단건 get: 로그인 사용자(초대받은 사람이 승인번호로 자기 초대를 확인)
       //   · 목록 list · 생성 · 수정 · 삭제: 회장(admin)만 (무단 스캔 방지)
+      //   · code: 숫자 6자리(^[0-9]{6}$) 또는 기존 영문/숫자 코드(^[A-Z0-9]{4,12}$)
       //   · role 은 권한 등급 editor|viewer|pending 만 — admin(회장) 직위는 초대 불가
       match /invites/{code} {
         function inviteValid() {
-          return request.resource.data.role in ['editor', 'viewer', 'pending']
+          return (request.resource.data.code.matches('^[0-9]{6}$')
+              || request.resource.data.code.matches('^[A-Z0-9]{4,12}$'))
+            && request.resource.data.code == code
+            && request.resource.data.role in ['editor', 'viewer', 'pending']
             && request.resource.data.role != 'admin'
             && request.resource.data.presetKey != 'admin'
             && request.resource.data.presetKey != 'president'
             && request.resource.data.roleLabel is string
             && request.resource.data.roleLabel.size() > 0
-            && request.resource.data.roleLabel.size() <= 30;
+            && request.resource.data.roleLabel.size() <= 30
+            && request.resource.data.active is bool;
         }
         allow get: if signedIn();
         allow list: if isAdmin(orgId);
@@ -111,9 +118,10 @@ service cloud.firestore {
 
       // ── 팀원 (uid 별 역할: 5개 역할 + pending, 회장이 언제든지 변경) ──
       match /members/{uid} {
-        // v1.2.4: 직위 지정 초대(invites/{code})가 유효한지 검사 — 존재 · active == true · role != 'admin'
+        // v1.3.0: 직위·승인번호 초대(invites/{code})가 유효한지 검사 — 숫자 6자리 또는 영문/숫자 코드 · 존재 · active == true · role != 'admin'
         function validInvite(orgId, code) {
-          return exists(/databases/$(database)/documents/organizations/$(orgId)/invites/$(code))
+          return (code.matches('^[0-9]{6}$') || code.matches('^[A-Z0-9]{4,12}$'))
+            && exists(/databases/$(database)/documents/organizations/$(orgId)/invites/$(code))
             && get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(code)).data.active == true
             && get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(code)).data.role in ['editor', 'viewer', 'pending']
             && get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(code)).data.role != 'admin'
@@ -123,7 +131,7 @@ service cloud.firestore {
         allow read: if signedIn() && (request.auth.uid == uid || isAdmin(orgId) || canAudit(orgId));
         // 본인 문서 생성: ① 팀을 만든 사람은 president(또는 기존 admin)
         //                ② 초대 코드가 맞으면 pending
-        //                ③ v1.2.4 유효한 invites/{code} 의 role·presetKey·roleLabel·canAudit·maskSensitive 와 정확히 같을 때만 즉시 부여
+        //                ③ v1.3.0 유효한 invites/{code}(숫자 6자리 승인번호 포함)의 role·presetKey·roleLabel·canAudit·maskSensitive 와 정확히 같고 displayName 이 있을 때만 즉시 부여
         allow create: if signedIn() && request.auth.uid == uid && (
           ((request.resource.data.role == 'president' || request.resource.data.role == 'admin') &&
             get(/databases/$(database)/documents/organizations/$(orgId)).data.createdBy == request.auth.uid) ||
@@ -132,8 +140,12 @@ service cloud.firestore {
           (request.resource.data.role in ['editor', 'viewer', 'pending']
             && request.resource.data.role != 'admin'
             && request.resource.data.inviteCode is string
-            && request.resource.data.inviteCode.matches('^[A-Z0-9]{4,12}$')
+            && (request.resource.data.inviteCode.matches('^[0-9]{6}$')
+              || request.resource.data.inviteCode.matches('^[A-Z0-9]{4,12}$'))
             && validInvite(orgId, request.resource.data.inviteCode)
+            && request.resource.data.displayName is string
+            && request.resource.data.displayName.size() <= 40
+            && (!request.resource.data.inviteCode.matches('^[0-9]{6}$') || request.resource.data.displayName.size() > 0)
             && request.resource.data.role == get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(request.resource.data.inviteCode)).data.role
             && request.resource.data.presetKey == get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(request.resource.data.inviteCode)).data.presetKey
             && request.resource.data.roleLabel == get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(request.resource.data.inviteCode)).data.roleLabel

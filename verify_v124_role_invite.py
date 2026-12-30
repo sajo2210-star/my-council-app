@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""학생회 자동화 v1.2.4 — Playwright 헤드리스 전수 검증 (verify_v124_role_invite.py)
+"""학생회 자동화 v1.3.0 — Playwright 헤드리스 전수 검증 (verify_v124_role_invite.py)
 
 검증 범위
-  A. 부팅·버전(v1.2.4)·서비스워커 캐시·새 하단 탭바(원숫자 없음 · SVG 아이콘 4종 · 라벨 행사/할 일/감사/설정 · 탭바 버전 글씨 없음)
+  A. 부팅·버전(v1.3.0)·서비스워커 캐시·새 하단 탭바(원숫자 없음 · SVG 아이콘 4종 · 라벨 행사/할 일/감사/설정 · 탭바 버전 글씨 없음)
   B. 3단계 Firebase 가이드 기본 접힘(<details id="collabGuide"> open=false · summary 문구 · 규칙 복사 버튼은 항상 보임)
   C. ③ 팀원 초대 — 직위 선택 칩(총무부장/부회장/교수님/대의원/승인대기(기본) · admin 없음)
      · 로컬 전용 모드 안내 · 📋 [직위] 초대 링크 생성·복사 · invites/{code} 문서 필드 · 링크 형식(?join=&code=&role=#cfg=)
@@ -145,20 +145,20 @@ def main():
         # =====================================================================
         # A. 부팅 · 버전 · 탭바
         # =====================================================================
-        print("\n[A] 부팅 · 버전(v1.2.4) · 새 하단 탭바")
+        print("\n[A] 부팅 · 버전(v1.3.0) · 새 하단 탭바")
         ctx_a = new_ctx(browser)
         pa = ctx_a.new_page()
         attach(pa, "A:")
         try:
             boot(pa)
-            check("A1 타이틀·#version v1.2.4·Council.version v1.2.4·푸터 버전 v1.2.4",
-                  "학생회 자동화" in pa.title() and pa.locator("#version").inner_text().strip() == "v1.2.4"
-                  and pa.evaluate("Council.version") == "v1.2.4" and pa.locator("#footerVersion").inner_text().strip() == "v1.2.4",
+            check("A1 타이틀·#version v1.3.0·Council.version v1.3.0·푸터 버전 v1.3.0",
+                  "학생회 자동화" in pa.title() and pa.locator("#version").inner_text().strip() == "v1.3.0"
+                  and pa.evaluate("Council.version") == "v1.3.0" and pa.locator("#footerVersion").inner_text().strip() == "v1.3.0",
                   (pa.title(), pa.locator("#version").inner_text(), pa.locator("#footerVersion").inner_text()))
             sw_txt = (ROOT / "sw.js").read_text(encoding="utf-8")
             app_txt = (ROOT / "app.js").read_text(encoding="utf-8")
-            check("A2 sw.js CACHE_NAME = my-council-app-v1.2.4 · app.js APP_VERSION v1.2.4",
-                  'CACHE_NAME = "my-council-app-v1.2.4"' in sw_txt and "const APP_VERSION = 'v1.2.4'" in app_txt, sw_txt[:120])
+            check("A2 sw.js CACHE_NAME = my-council-app-v1.3.0 · app.js APP_VERSION v1.3.0",
+                  'CACHE_NAME = "my-council-app-v1.3.0"' in sw_txt and "const APP_VERSION = 'v1.3.0'" in app_txt, sw_txt[:120])
             html_txt = (ROOT / "index.html").read_text(encoding="utf-8")
             check("A3 index.html 탭바: 원숫자(①②③④) 없음 · 탭바 안 .ver/#version 없음 · SVG tab-ico 4개 · 라벨 행사/할 일/감사/설정",
                   "①" not in html_txt and "②" not in html_txt and "③" not in html_txt and "④" not in html_txt

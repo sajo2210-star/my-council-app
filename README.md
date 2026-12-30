@@ -1,9 +1,10 @@
-# 학생회 자동화 v1.2.4 — 정적 PWA (학생회 사업·예산·감사 관리 + Firebase 팀 공유)
+# 학생회 자동화 v1.3.0 — 정적 PWA (학생회 사업·예산·감사 관리 + Firebase 팀 공유)
 
 > 정본 근거: `work/student_council_ocr/student_council_automation_blueprint.md`, `work/student_council_ocr/student_council_rules_and_forms.md`
 > 미라클(`@choiuyeong340`)과 의논한 실무 포인트(실수 3가지·아이디어 5가지·2026 사업 3건 역검증)를 규정·K-YOULIFE 필드와 합쳐 넣었다.
 
 **유지비 0원 · 서버 없음 · 로컬 저장(localStorage) 기본 · 규칙팩 JSON 분리 · 오프라인 동작**
+**v1.3.0 추가: 초간단 승인번호 입장 — 받는 분은 `④ 설정` 맨 위 `🔑 승인번호로 시작하기` 카드에서 `[내 이름] + [승인번호 6자리]`만 넣고 `[시작하기]` → Firebase 익명 로그인(`signInAnonymously`) 뒤 `organizations/{orgId}/invites/{pin}` 확인 → `members/{uid}` 즉시 생성(`displayName · role · roleLabel · roleName · presetKey · canAudit · maskSensitive · inviteCode · joinedVia:'pin' · status:'active'`) → **승인 대기 없이 바로 그 직위로 업무 시작**(이메일·비밀번호 없음, 이후 세션 자동 복원) · 회장님은 맨 위 `📨 초대장 만들기` 한 카드(직위 칩/직접 입력 + 권한 4종 자동 선택 + 랜덤 숫자 6자리 승인번호 생성 → `invites/{pin}` 저장 → 카톡 붙여넣기용 초대장 문구 생성·복사 · 활성 목록 `[📋 복사] [취소]` · `admin`/`승인대기` 이름 차단) · **없는 직위 이름을 직접 입력하면 `settings.rolePresets`에 자동 추가 + `organizations/{orgId}.rolePresets` 즉시 동기화 + 초대 칩·⑤ 팀원 역할 관리·역할 미리보기에 바로 노출** · `firebaseConfig`·3단계 가이드·규칙 복사·이메일/Google 로그인·직위 관리·팀원 관리·역할 미리보기는 `⚙️ 고급 설정 (회장님·개발자용)` `<details>` 기본 접힘 안으로 정리 · `firebase/firestore.rules` v1.3.0(숫자 6자리 `^[0-9]{6}$` + 기존 `^[A-Z0-9]{4,12}$` 허용, role 등급·admin 금지·displayName·초대 문서 정확 일치 유지)**
 **v1.2.4 추가: 직위 지정 초대 → 자동 부여(`organizations/{orgId}/invites/{code}` + Firestore 규칙 서버 강제 · `admin` 직위 초대 절대 불가) · 범용 커스텀 직위(Role Preset) 추가·이름 수정·삭제(`settings.rolePresets` → `organizations/{orgId}.rolePresets` 동기화 · 회장은 이름만 수정 가능·권한/삭제 보호) · `③ 팀원 초대` 직위 칩(총무부장/부회장/교수님/대의원/승인대기(기본)) + `📋 [직위] 초대 링크 생성·복사`(`?join=&code=&role=<presetKey>#cfg=` · 이름 바꾼 커스텀 직위는 `&rl=<직위명>` UI 힌트) + 활성 초대 목록·취소(비활성화) · 초대 링크 진입 배너 `🎉 [총무부장] 직위로 초대받으셨어요! 이메일·비밀번호만 입력하면 바로 업무를 시작할 수 있어요.` · 3단계 Firebase 가이드 기본 접힘(`<details id="collabGuide">`, `▶ 새 팀을 처음 만드는 회장님만 펼쳐 보세요 (무료 Spark 요금제)`) · 하단 탭바 리디자인(SVG 라인 아이콘 + 라벨 2단 · 반투명 블러 바 · 활성 알약 · 탭바 버전 글씨 제거 — 버전은 푸터·④ 설정에 표시)**
 **v1.2.3 추가: 1탭 최신 버전 새로고침(헤더 `🔄` · ④ 설정 상단 `🔄 최신 버전으로 새로고침`) + 새 버전 자동 감지 배너(`visibilitychange`·SW `updatefound` → `🆕 새 버전이 있어요! [업데이트]`) + 하단 탭바 확대(15px·굵기 700·터치 높이 56px 이상·활성 탭 필+하단 바·탭바 66px) + 카피라이트 푸터(`© 2026 최우영 · 경남대학교 로컬크리에이터학과 학생자치회 · MIT License (오픈소스, 누구나 자유롭게 사용)`) · 새로고침은 `my-council-app-*` 캐시만 삭제하고 `localStorage`(행사·장부·`firebaseConfig`·테마)는 절대 건드리지 않음 · 오프라인은 캐시 유지+친절 토스트**
 **v1.2.2 수정: 다크모드 자동완성(`-webkit-autofill`) 글자 가독성 — iOS Safari·카톡 인앱에서 이메일·비밀번호 칸이 흰 배경 + 연회색 글자로 보이던 문제 해결 (`input[type=email]`·`input[type=password]` 테마 스타일 포함 · 다크: `var(--bg-input)` inset + `#f8fafc !important` + `color-scheme:dark`, 라이트: `#0f172a !important` + `color-scheme:light` · 플레이스홀더 `--placeholder` WCAG 대비) · `③ 팀원 초대` 링크 칸을 모바일에서도 한 줄 초슬림(48px · 가로 스크롤)으로 정리하고 [📋 초대 링크 복사]를 primary 버튼으로 바로 아래 배치 (복사되는 URL은 `?join=…&code=…#cfg=…` 원본 전체 그대로)**
@@ -25,7 +26,7 @@ work/my-council-app/
                              + v1.2.2 자동완성(-webkit-autofill) 다크/라이트 가독성·입력칸 email/password 테마 스타일·모바일 초대 링크 슬림
                              + v1.2.1 원클릭 초대 링크(`#cfg=` base64url 자동 적용·자동 연결·손상 링크 처리)
                              + v1.2.0 A4 6줄·회비/학년도 롤오버·연간 배분·특별예산·주요 행사 6종·CSV·통장 대조·K-YOULIFE·AI 추천글·5개 역할)
-  sw.js                      서비스워커 (앱 셸 오프라인 캐시: my-council-app-v1.2.3 · message SKIP_WAITING · activate 는 my-council-app-* 캐시만 정리)
+  sw.js                      서비스워커 (앱 셸 오프라인 캐시: my-council-app-v1.3.0 · message SKIP_WAITING · activate 는 my-council-app-* 캐시만 정리)
   manifest.webmanifest       PWA 설치 정보 (standalone, 아이콘 192/512/SVG)
   icons/icon-192.png, icon-512.png, icon.svg
   presets/
@@ -45,6 +46,11 @@ work/my-council-app/
                              손상 링크 크래시 0·이미 로그인 안전 처리·390/1280 넘침 0·콘솔/페이지 오류 0)
   verify_v122_autofill.py    v1.2.2 자동완성 가독성·초대 링크 슬림 검증 (36개 항목: 다크/라이트 입력칸·
                              플레이스홀더·autofill CSS 규칙·WCAG 대비·390px 링크 칸 48px·전체 링크 복사·넘침 0·오류 0)
+  verify_v130_pin.py         v1.3.0 초간단 승인번호 입장·초대장 만들기 검증 (59개 항목: 이름+6자리 승인번호 카드·
+                             숫자만 입력·미연결/형식 안내·회장 초대장 카드·6자리 번호 생성·카톡 문구 복사·취소·
+                             없는 직위 자동 추가(서기·홍보부장)+org.rolePresets 동기화·#cfg 승인번호 링크→익명 로그인→
+                             members/{uid}(joinedVia:'pin')→즉시 업무 시작·세션 자동 복원·대의원/교수님 등급·
+                             잘못된/취소/ admin 승인번호·auth/operation-not-allowed·고급 설정 접힘·rules 검사·넘침 0·오류 0)
   verify_v124_role_invite.py v1.2.4 직위 지정 초대·자동 부여·커스텀 직위·가이드 접힘 검증 (53개 항목: ③ 직위 칩·
                              admin 불가·[직위] 초대 링크 생성·invites 문서·취소·초대 배너·홍보부장 추가·총무부장→재무국장·
                              회장→학생회장·삭제 2단계·validInviteDoc/inviteMemberPayload·firestore.rules·넘침 0·오류 0)
@@ -54,6 +60,27 @@ work/my-council-app/
   LICENSE                    MIT License (© 2026 최우영)
   .nojekyll                  GitHub Pages 그대로 서빙용
 ```
+
+## 1.00 v1.3.0 새 기능 — 초간단 승인번호 입장 · 회장 [📨 초대장 만들기] · ⚙️ 고급 설정 접힘
+
+- **왜**(우영님): “머리아파 이해가 안되. 조금더 편하게 만들어야겠다…내가 직위를 만들어서 적고, 초대장을 보내면 받은쪽에서 설치후 승인하면 자동으로 사용할수 있게 만들든지, 아니면 회장이 보내준 승인번호를 입력하면 사용할수 있게 하든지 해야 할것같아.” → “번호+이름 입장 (가장 추천)” 선택 · 추가 요청 “초대장에 없는 직위를 적어면 자동으로 직위가 생성되도록 해줘.”
+- **받는 분 — `🔑 승인번호로 시작하기`** (`④ 설정` 맨 위 1장 카드): 입력칸 딱 2개 `내 이름` + `승인번호 6자리`(`inputmode="numeric"` `maxlength="6"` 숫자만) + 큰 primary 버튼 `시작하기`.
+  - 카톡 초대장 링크(`?join=<orgId>&code=<pin>#cfg=<base64url>`)를 누르면 `firebaseConfig`·팀 ID·승인번호가 자동 저장되고 번호 입력칸에 미리 채워짐 → 이름만 치고 `[시작하기]`.
+  - `firebaseConfig`가 연결된 기기면 **Firebase 익명 로그인(`signInAnonymously`)을 뒤에서 자동 호출**(이메일·비밀번호·회원가입·Google 로그인 없음) → `organizations/{orgId}/invites/{pin}` 조회(`active==true && role!='admin'`) → `members/{uid}`에 `{ displayName, role, roleLabel, roleName, presetKey, canAudit, maskSensitive, inviteCode: pin, joinedVia: 'pin', joinedAt, status: 'active' }` 생성 → **승인 대기 없이 즉시 그 직위로 업무 시작**.
+  - 잘못된·취소된·admin 승인번호 → `⚠️ 유효하지 않거나 취소된 승인번호예요. 회장님께 다시 확인해 주세요.` (카드+배너+토스트, 익명 세션 로그아웃, members 생성 0건).
+  - `auth/operation-not-allowed` → `회장님이 Firebase 콘솔에서 '익명(Anonymous)' 로그인을 한 번 켜 주셔야 해요.` 친절 안내.
+  - 아직 `firebaseConfig`가 없는 기기에서 번호만 입력 → `카톡으로 받은 초대장 링크를 한 번 먼저 눌러 주세요.` 안내.
+  - 한 번 입장한 기기는 화면 자동 복원 — 새로고침해도 번호를 다시 묻지 않고 `✅ ○○○님, 시작됐어요`(이름·직위) 카드로 이어짐.
+- **회장님 — `📨 초대장 만들기`** (`④ 설정` 맨 위 1장 카드, 회장으로 연결됐을 때):
+  1. 직위 선택 칩(기본 + 커스텀, `admin`·`pending` 제외) **또는** `직위 직접 입력`(예: 홍보부장, 서기)
+  2. 권한 선택 4종 — `편집 가능 (총무급)` / `열람·의견·감사 (대의원급)` / `열람·의견 (부회장급)` / `열람·자동 마스킹 (교수님급)` (칩을 고르면 자동 선택, 필요하면 변경 가능)
+  3. `📨 초대장 + 6자리 번호 만들기` → 랜덤 숫자 6자리(`000000~999999`, 활성 번호 중복 회피) → `organizations/{orgId}/invites/{pin}` 저장 — `{ code, role: 'editor'|'viewer', roleLabel, presetKey, canAudit, maskSensitive, createdBy, createdAt, active: true }`
+  4. **카톡에 바로 붙여넣을 초대장 문구 자동 생성·클립보드 복사** (`[팀이름] 학생회 앱 초대장 / 직위: … / 승인번호: 482910 / 링크: …?join=…&code=482910#cfg=… / 1) 링크를 누르고 앱을 여세요 2) [내 이름] + [승인번호 6자리]만 입력하면 바로 시작됩니다!`) + `#pinLastInvite` 카드
+  5. 활성 초대장 목록 `482910 · 총무부장 · [📋 복사] [취소]` — 취소 시 `active:false`(+`cancelledAt`).
+  - **없는 직위 자동 생성**: 직접 입력한 이름이 `rolePresets`에 없으면(예: `홍보부장`, `서기`, `복지국장`) 선택한 권한 등급으로 `settings.rolePresets`에 자동 추가(pending 앞) + `organizations/{orgId}.rolePresets` 즉시 동기화 → 초대 칩 · ⑤ 팀원 역할 관리 드롭다운 · 역할 미리보기 버튼 · localStorage에 바로 반영. 토스트 `새 직위 [홍보부장]이(가) 자동 추가되고 승인번호 482910이 만들어졌어요!` — `admin` 권한 자동 생성은 절대 불가하며 `회장`(관리자)·`승인대기` 이름은 안내 후 차단.
+  - 로컬 전용 모드에서는 생성 버튼 없이 `먼저 아래 [회장님 로그인 · 연결]에서 로그인하시면 승인번호를 만들 수 있어요` 1줄 안내(+`⚙️ 회장님 로그인 · 연결 열기` 버튼).
+- **`⚙️ 고급 설정 (회장님·개발자용)`** `<details id="foldAdvanced">` 기본 접힘: `firebaseConfig` 붙여넣기 · 3단계 가이드 · Firestore/Storage 규칙 복사 · 이메일/비밀번호·Google 로그인 · 기존 초대 링크 상자 · 직위 관리(프리셋 수정·추가·삭제) · ⑤ 팀원 역할 관리 · 역할 미리보기 · 자동 마스킹이 모두 이 안으로 이동(기능 100% 유지). 회장 기존 이메일/비밀번호 로그인도 그대로 유지.
+- **`firebase/firestore.rules` v1.3.0** (앱 내장 규칙 복사 텍스트와 100% 동일): `invites/{code}` 는 숫자 6자리(`^[0-9]{6}$`)·기존 영문/숫자(`^[A-Z0-9]{4,12}$`) 모두 허용 + `role in ['editor','viewer','pending']` · `role != 'admin'` · `presetKey != 'admin'/'president'` · `active == true` 엄격 유지 · `members/{uid}` create 는 익명 로그인(`request.auth != null`)도 유효한 `inviteCode` 와 `displayName`(숫자 6자리면 1자 이상)·role·presetKey·roleLabel·canAudit·maskSensitive 가 초대 문서와 정확히 같을 때만 허용(admin 자동 부여 불가) · `firebase/SETUP_GUIDE_KO.md` 에 **익명(Anonymous) 로그인 켜기** 안내 추가.
 
 ## 1.0 v1.2.4 새 기능 — 직위 지정 초대·자동 부여 · 범용 커스텀 직위 · 3단계 가이드 기본 접힘 · 하단 탭바 리디자인
 
@@ -260,6 +287,10 @@ cd work && ./pw my-council-app/verify_v123_refresh.py
 # v1.2.4 검증 (직위 지정 초대·자동 부여·커스텀 직위 추가/수정/삭제·3단계 가이드 기본 접힘·새 하단 탭바·
 # firestore.rules invites/멤버 생성 규칙·390/1280 넘침 0·콘솔/페이지 오류 0)
 cd work && ./pw my-council-app/verify_v124_role_invite.py
+
+# v1.3.0 검증 (초간단 승인번호 입장·초대장 만들기·없는 직위 자동 추가·익명 로그인(모의 SDK)·세션 자동 복원·
+# 오류 안내·고급 설정 접힘·v1.3.0 firestore.rules·390/1280 넘침 0·콘솔/페이지 오류 0)
+cd work && ./pw my-council-app/verify_v130_pin.py
 ```
 
 검증 산출물 (workspace `tool-results/`):
@@ -283,6 +314,10 @@ cd work && ./pw my-council-app/verify_v124_role_invite.py
 - `pwa_council_v124_setup_collapsed_390_dark.png` — v1.2.4 390px 다크: 기본 접힌 3단계 가이드(`▶ 새 팀을 처음 만드는 회장님만 펼쳐 보세요`) + 새 탭바
 - `pwa_council_v124_role_invite_results.json` (v1.2.4 항목 53개 PASS/FAIL)
 - `pwa_council_v124_live_390_dark.png` · `pwa_council_v124_live_results.json` (v1.2.4 실서버 스모크)
+- `pwa_council_v130_pin_join_390_dark.png` — v1.3.0 390px 다크: 받는 분 `🔑 승인번호로 시작하기` 카드(내 이름 + 482910 자동 채움)
+- `pwa_council_v130_pin_invite_390_dark.png` — v1.3.0 390px 다크: 회장 `📨 초대장 만들기` 카드 + 카톡 초대장 문구 + 접힌 ⚙️ 고급 설정
+- `pwa_council_v130_pin_results.json` (v1.3.0 항목 59개 PASS/FAIL)
+- `pwa_council_v130_live_390_dark.png` · `pwa_council_v130_live_results.json` (v1.3.0 실서버 스모크)
 
 ## 7. 데이터·개인정보
 

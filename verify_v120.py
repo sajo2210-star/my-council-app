@@ -157,6 +157,10 @@ def main():
             p.wait_for_timeout(220)
 
         def open_fold(fid, p=page):
+            # v1.3.0: 팀 공유 카드(#foldCollab)는 #foldAdvanced 안으로 이동 — 먼저 상위 접힘을 연다
+            if fid == "foldCollab" and p.locator("#foldAdvanced").count() and not p.locator("#foldAdvanced").evaluate("el => el.open"):
+                p.locator("#foldAdvanced > summary").click()
+                p.wait_for_timeout(150)
             loc = p.locator(f"#{fid}")
             if not loc.evaluate("el => el.open"):
                 p.locator(f"#{fid} > summary").click()
@@ -165,11 +169,11 @@ def main():
         # ================= A. 부팅 · 버전 · 규칙팩 duesByCohort =================
         print("\n[A] 부팅 · 버전(v1.2.0) · 서비스워커 캐시 · 기본 규칙팩 duesByCohort")
         try:
-            check("A1 타이틀 '학생회 자동화'·하단 버전 v1.2.4·Council.version v1.2.4",
-                  "학생회 자동화" in page.title() and page.locator("#version").inner_text().strip() == "v1.2.4" and page.evaluate("Council.version") == "v1.2.4",
+            check("A1 타이틀 '학생회 자동화'·하단 버전 v1.3.0·Council.version v1.3.0",
+                  "학생회 자동화" in page.title() and page.locator("#version").inner_text().strip() == "v1.3.0" and page.evaluate("Council.version") == "v1.3.0",
                   (page.title(), page.locator("#version").inner_text(), page.evaluate("Council.version")))
             sw_txt = page.evaluate("fetch('./sw.js', {cache:'no-store'}).then(r=>r.text())")
-            check("A2 sw.js CACHE_NAME = \"my-council-app-v1.2.4\"", 'CACHE_NAME = "my-council-app-v1.2.4"' in sw_txt, sw_txt[:120])
+            check("A2 sw.js CACHE_NAME = \"my-council-app-v1.3.0\"", 'CACHE_NAME = "my-council-app-v1.3.0"' in sw_txt, sw_txt[:120])
             dues = page.evaluate("Council.DEFAULT_RULEPACK.duesByCohort")
             check("A3 기본 규칙팩 duesByCohort = {24학번:75000, 25학번:75000, 26학번:150000, 27학번:150000}",
                   dues == {"24학번": 75000, "25학번": 75000, "26학번": 150000, "27학번": 150000}, dues)

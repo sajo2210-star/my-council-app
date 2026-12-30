@@ -1,5 +1,11 @@
 /* =====================================================================
-   학생회 자동화 v1.2.4 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   학생회 자동화 v1.3.0 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   v1.3.0: 초간단 승인번호 입장 — 받는 분은 [내 이름 + 승인번호 6자리]만 입력 → Firebase 익명 로그인(signInAnonymously)
+           뒤 invites/{pin} 확인 → members/{uid} 즉시 생성(joinedVia:'pin') → 승인 대기 없이 바로 그 직위로 업무 시작
+           · 회장님은 ④ 설정 맨 위 [📨 초대장 만들기] 한 카드(직위 칩/직접 입력 + 권한 선택 + 6자리 번호 생성·카톡 초대장 복사·취소)
+             — 없는 직위 이름을 입력하면 settings.rolePresets 에 자동 추가 + organizations/{orgId}.rolePresets 동기화
+           · firebaseConfig·이메일/비밀번호/Google 로그인·규칙 복사·팀원 관리·직위 관리·역할 미리보기는
+             [⚙️ 고급 설정 (회장님·개발자용)] <details> 기본 접힘 안으로 정리 (기존 기능 100% 유지)
    v1.2.4: 직위 지정 초대 → 자동 부여 (invites/{code} + Firestore 규칙 서버 강제 · admin 초대 불가)
            + 범용 커스텀 직위(역할 프리셋) 수정·추가·삭제 (settings.rolePresets · organizations/{orgId} 동기화)
            + 3단계 Firebase 가이드 기본 접힘(<details>) · 회장 직위 표시 이름 수정 가능(권한·삭제 보호)
@@ -20,7 +26,7 @@
 (function () {
 'use strict';
 
-const APP_VERSION = 'v1.2.4';
+const APP_VERSION = 'v1.3.0';
 const APP_CACHE_PREFIX = 'my-council-app-';
 const STORAGE_KEY = 'council_app_v1_state';
 const APP_BASE_URL = 'https://sajo2210-star.github.io/my-council-app/';
@@ -30,8 +36,8 @@ const PHOTO_QUALITY = 0.75;
 const COLLAB_RULES = {
   firestore: `rules_version = '2';
 
-// 학생회 자동화 v1.2.4 — Firestore 보안 규칙 (5개 역할 RBAC 프리셋 + 직위 지정 초대 invites)
-// ④ 설정 → 팀 공유(Firebase) → "Firestore 규칙 복사" 버튼으로 복사해
+// 학생회 자동화 v1.3.0 — Firestore 보안 규칙 (5개 역할 RBAC 프리셋 + 승인번호 6자리 초대 invites)
+// ④ 설정 → ⚙️ 고급 설정 (회장님·개발자용) → ☁️ 팀 공유 (Firebase · 실시간 · BYO) → "Firestore 규칙 복사" 버튼으로 복사해
 // Firebase 콘솔 → Firestore Database → 규칙 탭에 붙여넣고 [게시]하세요.
 //
 // 확정 5개 역할 (회장이 팀원 역할 관리에서 언제든지 변경 · v1.2.4 부터 이름·권한을 커스텀 직위로 수정·추가·삭제):
@@ -43,17 +49,19 @@ const COLLAB_RULES = {
 //   pending          승인 대기 — 아무 자료도 읽지 못함
 // 하위 호환 별칭: admin→president, editor→treasurer, viewer→professor
 //
-// v1.2.4 직위 지정 초대 (organizations/{orgId}/invites/{code}):
+// v1.3.0 승인번호 6자리 초대 (organizations/{orgId}/invites/{code}):
 //   { code, role: 'editor'|'viewer'|'pending', roleLabel, presetKey, canAudit, maskSensitive, createdBy, createdAt, active }
+//   · code 형식: 숫자 6자리(^[0-9]{6}$) 또는 기존 영문/숫자 코드(^[A-Z0-9]{4,12}$) 모두 허용
 //   · role 은 '권한 등급'만 저장한다 — admin(회장) 직위는 초대 문서로 절대 만들 수 없다.
 //   · 회장(admin)만 생성·수정·삭제·목록(list) 가능, 로그인 사용자는 단건 get 만 허용(무단 스캔 방지).
-//   · members/{uid} create 는 유효한 초대(active == true · role != 'admin')와 role·presetKey·roleLabel·canAudit·maskSensitive
-//     가 정확히 같을 때만 해당 권한 등급으로 즉시 생성 허용 — URL(?role=) 조작으로 권한 상승 불가.
+//   · 받는 사람은 익명 로그인(signInAnonymously · request.auth != null) 뒤 승인번호로 들어온다. (숫자 6자리 승인번호는 displayName 필수)
+//   · members/{uid} create 는 유효한 초대(active == true · role != 'admin')와 displayName · role · presetKey · roleLabel · canAudit · maskSensitive
+//     가 정확히 같을 때만 해당 권한 등급으로 즉시 생성 허용 — URL 조작으로 권한 상승 불가 · admin 자동 부여 절대 불가.
 //
 // 구조
 //   organizations/{orgId}                      팀 문서 (createdBy, name, inviteCode, rolePresets)
-//   organizations/{orgId}/members/{uid}        { role, roleName, roleLabel, presetKey, canAudit, maskSensitive, email }
-//   organizations/{orgId}/invites/{code}       직위 지정 초대 (v1.2.4)
+//   organizations/{orgId}/members/{uid}        { role, roleName, roleLabel, presetKey, canAudit, maskSensitive, email, displayName, joinedVia }
+//   organizations/{orgId}/invites/{code}       승인번호·직위 지정 초대 (v1.3.0)
 //   organizations/{orgId}/events/{id}          행사
 //   organizations/{orgId}/docs/{id}            기획안·예산안·결산안·결과보고서
 //   organizations/{orgId}/receipts/{id}        영수증
@@ -115,19 +123,24 @@ service cloud.firestore {
       allow update: if isAdmin(orgId) && request.resource.data.createdBy == resource.data.createdBy;
       allow delete: if false;
 
-      // ── v1.2.4 직위 지정 초대 (organizations/{orgId}/invites/{code}) ──
-      //   · 단건 get: 로그인 사용자(초대받은 사람이 코드로 자기 초대를 확인)
+      // ── v1.3.0 승인번호·직위 지정 초대 (organizations/{orgId}/invites/{code}) ──
+      //   · 단건 get: 로그인 사용자(초대받은 사람이 승인번호로 자기 초대를 확인)
       //   · 목록 list · 생성 · 수정 · 삭제: 회장(admin)만 (무단 스캔 방지)
+      //   · code: 숫자 6자리(^[0-9]{6}$) 또는 기존 영문/숫자 코드(^[A-Z0-9]{4,12}$)
       //   · role 은 권한 등급 editor|viewer|pending 만 — admin(회장) 직위는 초대 불가
       match /invites/{code} {
         function inviteValid() {
-          return request.resource.data.role in ['editor', 'viewer', 'pending']
+          return (request.resource.data.code.matches('^[0-9]{6}$')
+              || request.resource.data.code.matches('^[A-Z0-9]{4,12}$'))
+            && request.resource.data.code == code
+            && request.resource.data.role in ['editor', 'viewer', 'pending']
             && request.resource.data.role != 'admin'
             && request.resource.data.presetKey != 'admin'
             && request.resource.data.presetKey != 'president'
             && request.resource.data.roleLabel is string
             && request.resource.data.roleLabel.size() > 0
-            && request.resource.data.roleLabel.size() <= 30;
+            && request.resource.data.roleLabel.size() <= 30
+            && request.resource.data.active is bool;
         }
         allow get: if signedIn();
         allow list: if isAdmin(orgId);
@@ -141,9 +154,10 @@ service cloud.firestore {
 
       // ── 팀원 (uid 별 역할: 5개 역할 + pending, 회장이 언제든지 변경) ──
       match /members/{uid} {
-        // v1.2.4: 직위 지정 초대(invites/{code})가 유효한지 검사 — 존재 · active == true · role != 'admin'
+        // v1.3.0: 직위·승인번호 초대(invites/{code})가 유효한지 검사 — 숫자 6자리 또는 영문/숫자 코드 · 존재 · active == true · role != 'admin'
         function validInvite(orgId, code) {
-          return exists(/databases/$(database)/documents/organizations/$(orgId)/invites/$(code))
+          return (code.matches('^[0-9]{6}$') || code.matches('^[A-Z0-9]{4,12}$'))
+            && exists(/databases/$(database)/documents/organizations/$(orgId)/invites/$(code))
             && get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(code)).data.active == true
             && get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(code)).data.role in ['editor', 'viewer', 'pending']
             && get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(code)).data.role != 'admin'
@@ -153,7 +167,7 @@ service cloud.firestore {
         allow read: if signedIn() && (request.auth.uid == uid || isAdmin(orgId) || canAudit(orgId));
         // 본인 문서 생성: ① 팀을 만든 사람은 president(또는 기존 admin)
         //                ② 초대 코드가 맞으면 pending
-        //                ③ v1.2.4 유효한 invites/{code} 의 role·presetKey·roleLabel·canAudit·maskSensitive 와 정확히 같을 때만 즉시 부여
+        //                ③ v1.3.0 유효한 invites/{code}(숫자 6자리 승인번호 포함)의 role·presetKey·roleLabel·canAudit·maskSensitive 와 정확히 같고 displayName 이 있을 때만 즉시 부여
         allow create: if signedIn() && request.auth.uid == uid && (
           ((request.resource.data.role == 'president' || request.resource.data.role == 'admin') &&
             get(/databases/$(database)/documents/organizations/$(orgId)).data.createdBy == request.auth.uid) ||
@@ -162,8 +176,12 @@ service cloud.firestore {
           (request.resource.data.role in ['editor', 'viewer', 'pending']
             && request.resource.data.role != 'admin'
             && request.resource.data.inviteCode is string
-            && request.resource.data.inviteCode.matches('^[A-Z0-9]{4,12}$')
+            && (request.resource.data.inviteCode.matches('^[0-9]{6}$')
+              || request.resource.data.inviteCode.matches('^[A-Z0-9]{4,12}$'))
             && validInvite(orgId, request.resource.data.inviteCode)
+            && request.resource.data.displayName is string
+            && request.resource.data.displayName.size() <= 40
+            && (!request.resource.data.inviteCode.matches('^[0-9]{6}$') || request.resource.data.displayName.size() > 0)
             && request.resource.data.role == get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(request.resource.data.inviteCode)).data.role
             && request.resource.data.presetKey == get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(request.resource.data.inviteCode)).data.presetKey
             && request.resource.data.roleLabel == get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(request.resource.data.inviteCode)).data.roleLabel
@@ -527,6 +545,7 @@ function freshCollab(){
     autoMask: true,
     status: 'local', statusMsg: '',
     uid: '', email: '', displayName: '',
+    authMode: '', pinJoinError: '', pinDraftName: '', pinDraftCode: '',
     members: [], auditLogs: [],
     cloudEmpty: false, migratedAt: '', lastSyncAt: '', joinFromLink: ''
   };
@@ -1544,7 +1563,17 @@ function currentPreset(){
   if (!r || r === 'local') return null;
   const c = collabState();
   const isSim = !!c.sim && r === c.sim;
-  return resolvePreset(r, isSim ? '' : (c.presetKey || ''));
+  const p = resolvePreset(r, isSim ? '' : (c.presetKey || ''));
+  if (!p || isSim) return p;
+  // v1.3.0: 팀에 연결된 경우 members 문서의 권한 등급(role) · canAudit · maskSensitive 가 서버 규칙과 같은 기준
+  if (r === 'admin' || r === 'president' || p.key === 'admin') return p;
+  if (!c.presetKey) return p; // v1.1.0 하위 호환: presetKey 없는 예전 문서는 기존 프리셋 기준
+  const cr = canonRole(r);
+  const grade = cr === 'treasurer' ? 'editor' : (cr === 'pending' ? 'pending' : 'viewer');
+  const out = Object.assign({}, p, { permissionRole: grade });
+  if (grade === 'editor') { out.canAudit = true; out.maskSensitive = false; }
+  else if (grade === 'viewer') { out.canAudit = c.canAudit === true; out.maskSensitive = c.maskSensitive === true; }
+  return out;
 }
 /* local·회장(admin) = 전부 / 편집 등급(editor) = 보기·편집·의견 (+ canAudit 시 감사) / 열람 등급(viewer) = 보기·의견 (+ canAudit 시 감사) / pending = 없음 */
 function perm(what){
@@ -2356,9 +2385,14 @@ function viewSettings(){
   const orgMasked = effectiveMask() ? maskState(st).org : st.org;
   const editRo = canEdit() ? '' : ' disabled';
   let html = '';
-  html += updateCardHTML();
   html += inviteNoticeHTML();
-  html += collabFoldHTML();
+  const c0 = collabState();
+  const joined0 = !!(c0.configured && c0.uid && c0.role && c0.role !== 'pending' && !c0.sim);
+  /* v1.3.0: 맨 위 = 초간단 카드들 — 받는 분은 [🔑 승인번호로 시작하기], 회장님은 [📨 초대장 만들기] */
+  if (canAdmin() && joined0) html += inviteMakerCardHTML();
+  html += pinJoinCardHTML();
+  if (canAdmin() && !joined0) html += inviteMakerCardHTML();
+  html += updateCardHTML();
   html += '<details class="fold" id="foldRule"><summary>🧩 규칙팩 (범용 · JSON)</summary><div class="body">' +
     (canAdmin() ? '' : '<div class="tiny muted" id="ruleReadOnlyNote" style="margin-bottom:6px">🔒 규칙팩 수정·가져오기·기본값 복원은 관리자(회장)만 할 수 있습니다. (현재: ' + esc(roleMeta().label) + ')</div>') +
     '<div class="tiny muted" style="margin-bottom:6px">학과명·기한·회비·금지 품목·감사 시기만 바꾸면 다른 학과 학생회에도 그대로 씁니다. 바꾸면 즉시 반영·자동 저장됩니다.</div>' +
@@ -2447,6 +2481,11 @@ function viewSettings(){
     '<div class="row"><span style="flex:1">🔒 마스킹 뷰 (조직도 이름·연락처·계좌를 ○○○·**** 로 표시)</span><button class="btn sm" onclick="App.toggleMaskView()">' + (st.settings.maskView ? '켜짐' : '꺼짐') + '</button></div>' +
     '</div></details>';
 
+  /* v1.3.0: 복잡한 설정은 [⚙️ 고급 설정 (회장님·개발자용)] <details> 기본 접힘 안으로 — firebaseConfig·로그인·규칙 복사·직위 관리·팀원 관리·역할 미리보기 */
+  html += '<details class="fold" id="foldAdvanced"' + foldAttr('advanced') + '><summary>⚙️ 고급 설정 (회장님·개발자용)</summary><div class="body">' +
+    '<div class="tiny muted" style="margin-bottom:6px">Firebase 직접 연결 · 이메일/Google 로그인 · 규칙 복사 · 직위 관리 · 팀원 역할 관리 · 역할 미리보기는 여기 있어요. 평소에는 안 열어도 됩니다.</div>' +
+    collabFoldHTML() +
+    '</div></details>';
   html += '<div class="card tiny muted" style="text-align:center">학생회 자동화 ' + APP_VERSION + ' · 로컬 저장(localStorage) · 팀 공유는 내 Firebase(Spark 무료)로 직접 연결 · 광고·추적 없음 · 오프라인 동작</div>';
   return html;
 }
@@ -2528,7 +2567,7 @@ const collabRt = {
   sdk: null, app: null, auth: null, db: null,
   orgId: '', pushTimer: null, applying: false,
   lastPushed: {}, lastRuleRev: 0,
-  memberUnsub: null, orgUnsub: null, dataUnsubs: []
+  memberUnsub: null, orgUnsub: null, dataUnsubs: [], invitesLoadedKey: ''
 };
 
 function nowStamp(){ return todayStr() + ' ' + nowHM(); }
@@ -2698,8 +2737,11 @@ function compressPhotoDataUrl(img){
 }
 
 let fbSdkPromise = null;
+let fbSdkOverride = null;
 function loadFirebaseSdk(){
   if (collabRt.sdk) return Promise.resolve(collabRt.sdk);
+  if (!fbSdkOverride && typeof window !== 'undefined' && window.__COUNCIL_FB_SDK__) fbSdkOverride = window.__COUNCIL_FB_SDK__; // 테스트·검증용 주입 슬롯
+  if (fbSdkOverride) { collabRt.sdk = fbSdkOverride; return Promise.resolve(collabRt.sdk); }
   if (fbSdkPromise) return fbSdkPromise;
   const base = 'https://www.gstatic.com/firebasejs/' + FIREBASE_SDK_VERSION + '/';
   fbSdkPromise = Promise.all([
@@ -2714,6 +2756,7 @@ function loadFirebaseSdk(){
       signInWithEmailAndPassword: authM.signInWithEmailAndPassword,
       createUserWithEmailAndPassword: authM.createUserWithEmailAndPassword,
       signInWithPopup: authM.signInWithPopup, GoogleAuthProvider: authM.GoogleAuthProvider,
+      signInAnonymously: authM.signInAnonymously,
       signOut: authM.signOut,
       getFirestore: fsM.getFirestore, doc: fsM.doc, collection: fsM.collection,
       getDoc: fsM.getDoc, setDoc: fsM.setDoc, deleteDoc: fsM.deleteDoc, updateDoc: fsM.updateDoc, getDocs: fsM.getDocs, onSnapshot: fsM.onSnapshot
@@ -2885,11 +2928,18 @@ function subscribeMember(memRef, uid){
     c.presetKey = d.presetKey || '';
     c.canAudit = d.canAudit === true;
     c.maskSensitive = d.maskSensitive === true;
+    if (d.displayName) c.displayName = d.displayName;
+    if (d.email && !c.email) c.email = d.email;
     if (c.role === 'pending') { c.status = 'pending'; c.statusMsg = '관리자 승인 대기 중'; collabUnsubscribeData(); }
     else { subscribeData(); }
     if (c.autoAssignedRole) {
       const lbl = c.autoAssignedRole; c.autoAssignedRole = '';
       toast('🎉 [' + lbl + '] 직위가 자동 부여됐어요 — 바로 업무를 시작할 수 있어요');
+    }
+    // v1.3.0: 회장(admin)으로 로그인하면 활성 초대장 목록을 한 번 불러온다 (승인번호·초대장 카드에 표시)
+    if (inviteStoreReady() && canAdmin()) {
+      const ikey = c.orgId + '|' + (c.uid || '');
+      if (collabRt.invitesLoadedKey !== ikey) { collabRt.invitesLoadedKey = ikey; loadInvites().catch(() => {}); }
     }
     save({remote: true}); render();
   }, err => handleCollabError(err, '팀원 정보 오류'));
@@ -2918,18 +2968,28 @@ async function handleAuthUser(user){
     c.uid = ''; c.email = ''; c.role = ''; c.roleLabel = ''; c.presetKey = ''; c.status = 'need_login'; c.statusMsg = '로그인이 필요합니다';
     save({remote: true}); render(); return;
   }
-  c.uid = user.uid; c.email = user.email || ''; c.displayName = user.displayName || '';
+  const viaPin = user.isAnonymous === true || (c.authMode === 'anon' && !user.email);
+  if (!user.isAnonymous && user.email) c.authMode = ''; // 이메일·Google 계정으로 로그인되면 승인번호 입장 모드 해제
+  c.uid = user.uid; c.email = user.email || '';
+  if (user.displayName) c.displayName = user.displayName;
   if (inviteNotice.kind === 'ok') { inviteNotice.kind = ''; inviteNotice.text = ''; }
   const orgRef = sdk.doc(db, 'organizations', c.orgId);
   let orgSnap;
-  try { orgSnap = await sdk.getDoc(orgRef); } catch (e) { handleCollabError(e, '팀 정보를 읽지 못했습니다'); return; }
+  try { orgSnap = await sdk.getDoc(orgRef); } catch (e) { pinJoining = false; handleCollabError(e, '팀 정보를 읽지 못했습니다'); return; }
   let isFounder = false;
   if (!orgSnap.exists()) {
+    if (viaPin) {
+      // v1.3.0: 승인번호로 들어온 사람은 팀을 새로 만들지 않는다 — 잘못된 초대장 링크 안내
+      const msg = '⚠️ 초대장의 팀을 찾을 수 없어요. ' + adminLabel() + '님께 초대장 링크를 다시 받아 주세요.';
+      setInviteNotice('error', msg); c.pinJoinError = msg; c.status = 'need_login'; c.statusMsg = '팀을 찾을 수 없음';
+      try { await sdk.signOut(collabRt.auth); } catch (e) {}
+      c.uid = ''; pinJoining = false; save({remote: true}); render(); toast(msg); return;
+    }
     isFounder = true;
     if (!c.inviteCode) c.inviteCode = genInviteCode();
     try {
       await sdk.setDoc(orgRef, { name: c.orgName || c.orgId, createdBy: user.uid, inviteCode: c.inviteCode, createdAt: nowStamp(), rolePresets: deepClone(rolePresets()) });
-    } catch (e) { handleCollabError(e, '팀을 만들지 못했습니다'); return; }
+    } catch (e) { pinJoining = false; handleCollabError(e, '팀을 만들지 못했습니다'); return; }
   } else {
     const od = orgSnap.data() || {};
     if (od.name) c.orgName = od.name;
@@ -2942,10 +3002,43 @@ async function handleAuthUser(user){
   }
   const memRef = sdk.doc(db, orgDocPath(c.orgId), 'members', user.uid);
   let memSnap;
-  try { memSnap = await sdk.getDoc(memRef); } catch (e) { handleCollabError(e, '팀원 정보를 읽지 못했습니다'); return; }
+  try { memSnap = await sdk.getDoc(memRef); } catch (e) { pinJoining = false; handleCollabError(e, '팀원 정보를 읽지 못했습니다'); return; }
   if (!memSnap.exists()) {
     const entered = String(c.enteredInvite || '').trim().toUpperCase();
     const code = String(c.inviteCode || '').toUpperCase();
+    // v1.3.0: 승인번호 6자리 입장 — 익명 로그인 뒤 invites/{pin} 확인 → 승인 대기 없이 즉시 해당 직위로 업무 시작
+    if (viaPin && !isFounder) {
+      let inv = null;
+      if (isPinCode(entered)) {
+        try {
+          const invSnap = await sdk.getDoc(sdk.doc(db, orgDocPath(c.orgId), 'invites', entered));
+          if (invSnap.exists()) inv = invSnap.data() || {};
+        } catch (e) { inv = null; }
+      }
+      if (!inv || !validInviteDoc(inv)) {
+        const msg = '⚠️ 유효하지 않거나 취소된 승인번호예요. ' + adminLabel() + '님께 다시 확인해 주세요.';
+        setInviteNotice('error', esc(msg)); c.pinJoinError = msg; c.status = 'need_login'; c.statusMsg = '승인번호 확인 필요';
+        try { await sdk.signOut(collabRt.auth); } catch (e) {}
+        c.uid = ''; c.role = ''; c.roleLabel = ''; c.presetKey = ''; c.canAudit = false; c.maskSensitive = false;
+        pinJoining = false; save({remote: true}); render(); toast(msg); return;
+      }
+      const displayName = c.displayName || c.pinDraftName || user.displayName || '';
+      const payload = pinMemberPayload(inv, entered, displayName, user);
+      try {
+        await sdk.setDoc(memRef, payload);
+        memSnap = await sdk.getDoc(memRef);
+      } catch (e) {
+        const msg = '⚠️ 승인번호로 팀에 들어가지 못했어요. ' + adminLabel() + '님께 규칙 게시 여부를 확인해 주세요. (' + String((e && e.code) || (e && e.message) || e).slice(0, 60) + ')';
+        setInviteNotice('error', esc(msg)); c.pinJoinError = msg; c.status = 'need_login'; c.statusMsg = '입장 실패';
+        try { await sdk.signOut(collabRt.auth); } catch (e2) {}
+        c.uid = ''; pinJoining = false; save({remote: true}); render(); toast(msg); return;
+      }
+      setInviteNotice('', ''); c.pinJoinError = ''; c.pinDraftCode = ''; c.pinDraftName = '';
+      c.autoAssignedRole = payload.roleLabel || payload.presetKey || payload.role;
+      pinJoining = false; save({remote: true});
+      subscribeMember(memRef, user.uid);
+      return;
+    }
     // v1.2.4: 직위 지정 초대(invites/{code}) 조회 — 실제 부여 권한은 서버(보안 규칙)가 invite.role 로 강제
     let inv = null;
     if (!isFounder && entered && /^[A-Z0-9]{4,12}$/.test(entered)) {
@@ -2979,10 +3072,46 @@ async function handleAuthUser(user){
   subscribeMember(memRef, user.uid);
 }
 
+/* v1.3.0: 익명 로그인으로 승인번호 입장 시작 */
+async function startAnonPinJoin(){
+  const c = collabState();
+  if (!collabRt.sdk || !collabRt.auth || !collabRt.db) await ensureAuthAndStart();
+  const sdk = collabRt.sdk;
+  if (!collabRt.auth) throw new Error('Firebase 인증을 시작하지 못했습니다');
+  const cur = collabRt.auth.currentUser || null;
+  if (cur && cur.isAnonymous && cur.uid) {
+    await handleAuthUser(cur);
+  } else if (!cur) {
+    await sdk.signInAnonymously(collabRt.auth);
+  } else if (!cur.isAnonymous) {
+    pinJoining = false;
+    const msg = '이미 다른 계정으로 로그인되어 있어요. 아래 ⚙️ 고급 설정 (회장님·개발자용)에서 로그아웃한 뒤 다시 [시작하기]를 눌러 주세요.';
+    c.pinJoinError = msg; save({remote: true}); render(); toast(msg);
+  }
+}
+function handlePinAuthError(e){
+  const code = String((e && e.code) || '');
+  const raw = String((e && e.message) || e || '');
+  let msg;
+  if (/operation-not-allowed/i.test(code + ' ' + raw)) {
+    msg = "회장님이 Firebase 콘솔에서 '익명(Anonymous)' 로그인을 한 번 켜 주셔야 해요. (Authentication → Sign-in method → 익명 → 사용 설정)";
+  } else if (/network|offline|failed to fetch|unavailable/i.test(code + ' ' + raw)) {
+    msg = '인터넷 연결을 확인한 뒤 다시 [시작하기]를 눌러 주세요.';
+  } else {
+    msg = '시작하지 못했어요: ' + (raw || code || '알 수 없는 오류').slice(0, 140);
+  }
+  const c = collabState();
+  c.pinJoinError = msg; c.status = 'need_login'; c.statusMsg = msg;
+  pinJoining = false; save({remote: true});
+  if (ui.tab === 'settings') render();
+  toast(msg);
+}
+
 async function ensureAuthAndStart(){
   const c = collabState();
   const sdk = await loadFirebaseSdk();
-  if (collabRt.auth) { try { await sdk.signOut(collabRt.auth); } catch (e) {} }
+  // v1.3.0: 승인번호(익명) 세션은 자동 복원 — 로그아웃하지 않고 저장된 세션을 그대로 이어 쓴다
+  if (collabRt.auth && c.authMode !== 'anon') { try { await sdk.signOut(collabRt.auth); } catch (e) {} }
   collabUnsubscribeAll();
   if (collabRt.app) { try { await sdk.deleteApp(collabRt.app); } catch (e) {} collabRt.app = null; }
   collabRt.sdk = sdk;
@@ -2991,7 +3120,7 @@ async function ensureAuthAndStart(){
   collabRt.db = sdk.getFirestore(collabRt.app);
   collabRt.orgId = c.orgId;
   collabRt.lastPushed = {}; collabRt.lastRuleRev = 0;
-  sdk.onAuthStateChanged(collabRt.auth, (user) => { handleAuthUser(user).catch(e => handleCollabError(e, '로그인 처리 실패')); });
+  sdk.onAuthStateChanged(collabRt.auth, (user) => { handleAuthUser(user).catch(e => { pinJoining = false; handleCollabError(e, '로그인 처리 실패'); }); });
 }
 
 function collabOnSave(){
@@ -3138,6 +3267,173 @@ function roleInviteBoxHTML(c){
   h += '</div></div>';
   return h;
 }
+
+/* ============================ v1.3.0 승인번호 6자리 초간단 입장 · 초대장 만들기 ============================ */
+const PIN_RE = /^[0-9]{6}$/;
+let pinJoining = false;
+function isPinCode(s){ return PIN_RE.test(String(s || '').trim()); }
+function genPinCode(existing){
+  const used = {};
+  (existing || []).forEach(x => { used[String(x || '').toUpperCase()] = 1; });
+  for (let i = 0; i < 80; i++) {
+    const code = String(Math.floor(Math.random() * 1000000)).padStart(6, '0');
+    if (!used[code]) return code;
+  }
+  return String(Math.floor(Math.random() * 1000000)).padStart(6, '0');
+}
+function pinInviteLink(orgId, pin){
+  const c = collabState();
+  let url = APP_BASE_URL + '?join=' + encodeURIComponent(String(orgId || '')) + '&code=' + encodeURIComponent(String(pin || ''));
+  const enc = c && c.config ? encodeInviteConfig(c.config) : '';
+  if (enc && enc.length <= INVITE_CFG_MAX) url += '#cfg=' + enc;
+  return url;
+}
+function pinInviteMessage(inv){
+  const c = collabState();
+  const team = c.orgName || c.orgId || '학생회';
+  const label = (inv && (inv.roleLabel || (presetByKey(inv.presetKey) || {}).label || inv.role)) || '';
+  return [
+    '[' + team + '] 학생회 앱 초대장',
+    '직위: ' + label,
+    '승인번호: ' + inv.code,
+    '링크: ' + pinInviteLink(c.orgId, inv.code),
+    '',
+    '1) 링크를 누르고 앱을 여세요',
+    '2) [내 이름] + [승인번호 6자리]만 입력하면 바로 시작됩니다!'
+  ].join('\n');
+}
+function pinMemberPayload(inv, code, displayName, user){
+  const grade = INVITE_ROLE_GRADES.indexOf(inv.role) >= 0 ? inv.role : 'pending';
+  const label = String(inv.roleLabel || '').slice(0, 30);
+  const name = String(displayName || '').trim().slice(0, 20) || '이름없음';
+  return {
+    displayName: name, role: grade, roleLabel: label, roleName: label, presetKey: String(inv.presetKey || ''),
+    canAudit: inv.canAudit === true, maskSensitive: inv.maskSensitive === true,
+    email: '', joinedAt: nowStamp(), status: grade === 'pending' ? 'pending' : 'active',
+    inviteCode: String(code || ''), joinedVia: 'pin'
+  };
+}
+function pinPermOptions(){
+  return [
+    { v: 'editor', label: '편집 가능 (총무급)', role: 'editor', canAudit: true, maskSensitive: false },
+    { v: 'viewer_audit', label: '열람·의견·감사 (대의원급)', role: 'viewer', canAudit: true, maskSensitive: false },
+    { v: 'viewer', label: '열람·의견 (부회장급)', role: 'viewer', canAudit: false, maskSensitive: false },
+    { v: 'viewer_mask', label: '열람·자동 마스킹 (교수님급)', role: 'viewer', canAudit: false, maskSensitive: true }
+  ];
+}
+function pinPermValueForPreset(p){
+  if (!p) return 'viewer';
+  if (p.permissionRole === 'editor') return 'editor';
+  if (p.permissionRole === 'viewer' && p.canAudit) return 'viewer_audit';
+  if (p.permissionRole === 'viewer' && p.maskSensitive) return 'viewer_mask';
+  return 'viewer';
+}
+function pinPermFields(v){
+  const list = pinPermOptions();
+  const o = list.find(x => x.v === v) || list[2];
+  return { role: o.role, canAudit: o.canAudit, maskSensitive: o.maskSensitive };
+}
+function pinInviteChips(){ return rolePresets().filter(p => p.key !== 'admin' && p.permissionRole !== 'pending'); }
+function pinInviteState(){
+  if (!ui.pinInvite) ui.pinInvite = { presetKey: '', label: '', perm: 'viewer' };
+  const chips = pinInviteChips();
+  let cur = null;
+  for (let i = 0; i < chips.length; i++) { if (chips[i].key === ui.pinInvite.presetKey) cur = chips[i]; }
+  if (!cur) {
+    cur = chips[0] || null;
+    ui.pinInvite.presetKey = cur ? cur.key : '';
+    ui.pinInvite.label = cur ? cur.label : '';
+    ui.pinInvite.perm = cur ? pinPermValueForPreset(cur) : 'viewer';
+  }
+  return ui.pinInvite;
+}
+function showPinJoinError(msg){
+  const c = collabState();
+  c.pinJoinError = msg || '';
+  const el = $('pinJoinError');
+  if (el) { el.textContent = msg || ''; el.classList.toggle('hidden', !msg); }
+}
+function pinJoinCardHTML(){
+  const c = collabState();
+  const joined = !!(c.configured && c.uid && c.role && c.role !== 'pending');
+  if (joined) {
+    const rm = roleMeta();
+    const who = c.displayName || c.email || '팀원';
+    return '<div class="card hero-card pin-join-card joined" id="pinJoinCard" data-state="joined">' +
+      '<div class="hero-title">✅ <span id="pinJoinedName">' + esc(who) + '</span>님, 시작됐어요</div>' +
+      '<div class="row" style="margin-top:6px"><span class="badge ' + rm.badge + '" id="pinJoinedRole">' + esc(c.roleLabel || rm.label) + '</span>' +
+      '<span class="small muted" id="pinJoinedOrg">' + esc(c.orgName || c.orgId) + '</span></div>' +
+      '<div class="tiny muted" style="margin-top:6px">이 기기에서는 다음부터 승인번호를 다시 입력하지 않아도 자동으로 이어집니다.</div>' +
+      '</div>';
+  }
+  const prefName = c.pinDraftName || c.displayName || '';
+  const prefCode = isPinCode(c.pinDraftCode) ? c.pinDraftCode : (isPinCode(c.enteredInvite) ? String(c.enteredInvite) : '');
+  const busy = pinJoining;
+  const err = c.pinJoinError || '';
+  return '<div class="card hero-card pin-join-card" id="pinJoinCard" data-state="join">' +
+    '<div class="hero-title">🔑 승인번호로 시작하기</div>' +
+    '<div class="hero-sub">회장님이 카톡으로 보내 준 <b>승인번호 6자리</b>와 <b>내 이름</b>만 넣으면 바로 시작돼요. 이메일·비밀번호는 필요 없어요.</div>' +
+    '<label class="hero-field"><span>내 이름</span><input type="text" id="pinJoinName" maxlength="20" placeholder="예: 김민수" autocomplete="name" value="' + esc(prefName) + '" oninput="App.onPinJoinNameInput(this)"></label>' +
+    '<label class="hero-field"><span>승인번호 6자리</span><input type="text" id="pinJoinCode" inputmode="numeric" maxlength="6" pattern="[0-9]*" placeholder="숫자 6자리" autocomplete="one-time-code" value="' + esc(prefCode) + '" oninput="App.onPinJoinCodeInput(this)"></label>' +
+    '<button type="button" class="btn primary hero-btn" id="btnPinJoin" onclick="App.pinJoin()"' + (busy ? ' disabled' : '') + '>' + (busy ? '⏳ 확인 중…' : '시작하기') + '</button>' +
+    '<div class="pin-join-error' + (err ? '' : ' hidden') + '" id="pinJoinError" role="alert">' + esc(err) + '</div>' +
+    '<div class="hero-hint tiny muted">카톡 초대장의 링크를 누르면 승인번호가 자동으로 채워져요.</div>' +
+    '</div>';
+}
+function inviteMakerCardHTML(){
+  if (!canAdmin()) return '';
+  const c = collabState();
+  const s = pinInviteState();
+  const ready = inviteStoreReady();
+  let h = '<div class="card hero-card invite-maker-card" id="inviteMakerCard">' +
+    '<div class="hero-title">📨 초대장 만들기</div>' +
+    '<div class="hero-sub">직위를 고르고 버튼 한 번 — <b>6자리 승인번호</b>와 카톡에 붙여넣을 초대장을 만들어 드려요.</div>';
+  if (!ready) {
+    h += '<div class="invite-maker-local" id="pinInviteLocalNote">먼저 아래 [회장님 로그인 · 연결]에서 로그인하시면 승인번호를 만들 수 있어요. ' +
+      '<button type="button" class="btn sm" id="btnOpenAdminConnect" onclick="App.openCollab()">⚙️ 회장님 로그인 · 연결 열기</button></div>' +
+      '</div>';
+    return h;
+  }
+  const chips = pinInviteChips();
+  const permOpts = pinPermOptions();
+  h += '<div class="sub">1) 직위 고르기</div>' +
+    '<div class="role-chips pin-chips" id="pinInviteChips" role="radiogroup" aria-label="초대할 직위 선택">';
+  chips.forEach(p => {
+    const on = p.key === s.presetKey && p.label === s.label;
+    h += '<button type="button" class="btn sm role-chip' + (on ? ' primary' : '') + '" data-pin-role="' + esc(p.key) + '" aria-pressed="' + (on ? 'true' : 'false') + '" onclick="App.selectPinInviteChip(this.dataset.pinRole)">' + presetIcon(p) + ' ' + esc(p.label) + '</button>';
+  });
+  h += '</div>' +
+    '<input type="text" id="inviteLabelInput" class="pin-label-input" maxlength="20" placeholder="또는 직위 직접 입력 (예: 홍보부장, 서기)" value="' + esc(s.label) + '" oninput="App.onPinInviteLabelInput(this)" aria-label="직위 이름">' +
+    '<div class="sub">2) 권한 고르기 <span class="tiny muted" style="font-weight:400">— 직위를 고르면 자동으로 맞춰져요</span></div>' +
+    '<select id="invitePermSelect" aria-label="권한 선택" onchange="App.onPinInvitePermChange(this)">' +
+    permOpts.map(o => '<option value="' + o.v + '"' + (s.perm === o.v ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('') +
+    '</select>' +
+    '<button type="button" class="btn primary hero-btn" id="btnCreatePinInvite" onclick="App.createPinInvite()">📨 초대장 + 6자리 번호 만들기</button>' +
+    '<div class="pin-invite-error tiny" id="pinInviteError" role="alert"></div>';
+  if (ui.lastPinInvite && ui.lastPinInvite.text) {
+    h += '<div class="pin-last-invite" id="pinLastInvite">' +
+      '<div class="row" style="margin-top:8px"><b class="small">✅ 방금 만든 초대장</b><span class="badge green">' + esc(ui.lastPinInvite.label) + '</span><b class="mono pin-code-big">' + esc(ui.lastPinInvite.code) + '</b></div>' +
+      '<div class="copybox pin-invite-msg" id="pinInviteLastText">' + esc(ui.lastPinInvite.text) + '</div>' +
+      '<div class="row invite-actions"><button type="button" class="btn sm primary" id="btnCopyLastPinInvite" onclick="App.copyPinInvite(\'' + esc(ui.lastPinInvite.code) + '\')">📋 초대장 복사</button></div></div>';
+  }
+  const invs = (c.invites || []).filter(i => i && i.code && i.active !== false);
+  h += '<div class="sub">3) 활성 초대장</div><div class="invite-list" id="pinInviteList">';
+  if (!invs.length) h += '<div class="tiny muted" id="pinInviteEmpty">아직 만든 초대장이 없습니다.</div>';
+  else {
+    invs.slice().reverse().forEach(inv => {
+      const lbl = inv.roleLabel || (presetByKey(inv.presetKey) || {}).label || inv.role || '';
+      h += '<div class="invite-item pin-inv-item" data-pin-code="' + esc(inv.code) + '">' +
+        '<div class="row nowrap"><b class="mono pin-code-big">' + esc(inv.code) + '</b>' +
+        '<span class="badge ' + (inv.role === 'editor' ? 'green' : inv.role === 'pending' ? 'red' : 'yellow') + '">' + esc(lbl) + '</span>' +
+        '<span class="tiny muted grow">' + esc(inv.createdAt || '') + '</span></div>' +
+        '<div class="row invite-actions"><button type="button" class="btn sm" data-pin-copy="' + esc(inv.code) + '" onclick="App.copyPinInvite(this.dataset.pinCopy)">📋 복사</button>' +
+        '<button type="button" class="btn sm danger" data-pin-cancel="' + esc(inv.code) + '" onclick="App.cancelPinInvite(this.dataset.pinCancel)">취소</button></div>' +
+        '</div>';
+    });
+  }
+  h += '</div></div>';
+  return h;
+}
 function rolePresetsEditorHTML(){
   const list = rolePresets();
   const ed = canAdmin();
@@ -3208,7 +3504,7 @@ function collabFoldHTML(){
     '<summary class="collab-guide-title" id="collabGuideSummary">▶ 새 팀을 처음 만드는 ' + esc(adminLabel()) + '님만 펼쳐 보세요 (무료 Spark 요금제)</summary>' +
     '<ol class="collab-steps">' +
     '<li class="collab-step" data-step="1"><b>1단계 · Firebase 프로젝트 만들기</b><div>① <code>console.firebase.google.com</code> 접속 → <b>프로젝트 추가</b> → 프로젝트 이름 입력(예: 우리학과-학생회) → 계속 → Google 애널리틱스는 <b>사용 안 함</b> → <b>프로젝트 만들기</b>.</div></li>' +
-    '<li class="collab-step" data-step="2"><b>2단계 · Authentication · Firestore · Storage 켜기</b><div>왼쪽 메뉴 <b>빌드</b> → <b>Authentication</b> → <b>시작하기</b> → <b>이메일/비밀번호</b> 사용 설정(Google 로그인도 켜면 편합니다). 다음 <b>빌드</b> → <b>Firestore Database</b> → <b>데이터베이스 만들기</b> → <b>프로덕션 모드</b> → 위치 <b>asia-northeast3(서울)</b> → 사용 설정. 영수증 사진을 올리려면 <b>빌드</b> → <b>Storage</b> → <b>시작하기</b>.</div></li>' +
+    '<li class="collab-step" data-step="2"><b>2단계 · Authentication · Firestore · Storage 켜기</b><div>왼쪽 메뉴 <b>빌드</b> → <b>Authentication</b> → <b>시작하기</b> → <b>이메일/비밀번호</b> 사용 설정(Google 로그인도 켜면 편합니다). 승인번호 입장을 쓰려면 같은 화면에서 <b>익명(Anonymous)</b>도 사용 설정해 주세요. 다음 <b>빌드</b> → <b>Firestore Database</b> → <b>데이터베이스 만들기</b> → <b>프로덕션 모드</b> → 위치 <b>asia-northeast3(서울)</b> → 사용 설정. 영수증 사진을 올리려면 <b>빌드</b> → <b>Storage</b> → <b>시작하기</b>.</div></li>' +
     '<li class="collab-step" data-step="3"><b>3단계 · firebaseConfig 붙여넣기 + 보안 규칙 게시</b><div>왼쪽 ⚙️ <b>프로젝트 설정</b> → <b>일반</b> → <b>내 앱</b> → <b>&lt;/&gt;(웹)</b> 추가 → 보이는 <code>firebaseConfig</code>를 통째로 복사해 아래 칸에 붙여넣기 → <b>🔌 Firebase 연결</b>. 이어서 Firestore → <b>규칙</b> 탭에 <b>Firestore 규칙 복사</b>한 내용을 붙여넣고 <b>게시</b>, Storage → <b>규칙</b> 탭에는 <b>Storage 규칙 복사</b> 내용을 게시합니다.</div></li>' +
     '</ol>' +
     '</details>' +
@@ -3685,7 +3981,7 @@ const App = {
   rerender(){ render(); },
   onToggle(el){ const k = el.dataset.step; if (!k) return; if (el.open) ui.openSteps.add(k); else ui.openSteps.delete(k); },
   onFoldToggle(el){ const k = el.id === 'foldCollab' ? 'collab' : (el.id || '').replace(/^fold/, '').toLowerCase(); if (!k) return; if (el.open) ui.openFolds.add(k); else ui.openFolds.delete(k); },
-  openCollab(){ ui.tab = 'settings'; ui.openFolds.add('collab'); render(); window.scrollTo(0, 0); if (canAdmin() && inviteStoreReady()) loadInvites().catch(() => {}); },
+  openCollab(){ ui.tab = 'settings'; ui.openFolds.add('advanced'); ui.openFolds.add('collab'); render(); window.scrollTo(0, 0); if (canAdmin() && inviteStoreReady()) loadInvites().catch(() => {}); },
   openNewEvent(){ if (!guard('edit')) return; ui.modal = 'newEvent'; renderModal(); },
   closeModal(){ ui.modal = null; ui.modalEventId = null; renderModal(); },
   openEditEvent(){ if (!guard('edit')) return; ui.modal = 'editEvent'; ui.modalEventId = ui.eventId; renderModal(); },
@@ -4527,6 +4823,128 @@ const App = {
     toast('초대를 취소(비활성화)했습니다 — 이 링크로는 더 이상 가입되지 않아요');
   },
   loadInvites(){ return loadInvites(); },
+  /* ---------- v1.3.0 승인번호 6자리 초간단 입장 · 초대장 만들기 ---------- */
+  onPinJoinNameInput(el){ collabState().pinDraftName = String((el && el.value) || '').slice(0, 20); },
+  onPinJoinCodeInput(el){
+    const digits = String((el && el.value) || '').replace(/[^0-9]/g, '').slice(0, 6);
+    if (el && el.value !== digits) el.value = digits;
+    collabState().pinDraftCode = digits;
+  },
+  async pinJoin(){
+    const c = collabState();
+    const nameEl = $('pinJoinName'), codeEl = $('pinJoinCode');
+    const name = String(nameEl ? nameEl.value : '').trim().slice(0, 20);
+    const pin = String(codeEl ? codeEl.value : '').replace(/[^0-9]/g, '').slice(0, 6);
+    c.pinDraftName = name; c.pinDraftCode = pin;
+    if (!name) { showPinJoinError('이름을 입력해 주세요 (예: 김민수)'); if (nameEl) nameEl.focus(); return; }
+    if (!isPinCode(pin)) { showPinJoinError('승인번호 6자리 숫자를 입력해 주세요.'); if (codeEl) codeEl.focus(); return; }
+    if (!c.configured || !c.config || !c.orgId) {
+      showPinJoinError('카톡으로 받은 초대장 링크를 한 번 먼저 눌러 주세요. 링크를 누르면 승인번호가 자동으로 채워져요.' + (canAdmin() ? ' (회장님이시면 아래 ⚙️ 고급 설정 (회장님·개발자용)에서 Firebase를 먼저 연결해 주세요.)' : ''));
+      return;
+    }
+    c.displayName = name; c.enteredInvite = pin; c.authMode = 'anon'; c.pinJoinError = '';
+    pinJoining = true;
+    save({remote: true}); render();
+    try {
+      await startAnonPinJoin();
+    } catch (e) {
+      handlePinAuthError(e);
+    }
+  },
+  selectPinInviteChip(key){
+    if (!guard('admin')) return;
+    const k = String(key || '');
+    const p = presetByKey(k);
+    if (!p || p.key === 'admin' || p.permissionRole === 'pending') { toast('회장 직위는 승인번호로 초대할 수 없어요'); return; }
+    const s = pinInviteState();
+    s.presetKey = k; s.label = p.label; s.perm = pinPermValueForPreset(p);
+    render();
+  },
+  onPinInviteLabelInput(el){
+    const s = pinInviteState();
+    const v = String((el && el.value) || '').slice(0, 20);
+    s.label = v;
+    const p = pinInviteChips().find(x => x.label === v.trim());
+    if (p) {
+      s.presetKey = p.key; s.perm = pinPermValueForPreset(p);
+      const sel = $('invitePermSelect'); if (sel) sel.value = s.perm;
+      document.querySelectorAll('#pinInviteChips [data-pin-role]').forEach(b => {
+        const on = b.dataset.pinRole === p.key;
+        b.classList.toggle('primary', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
+  },
+  onPinInvitePermChange(el){ pinInviteState().perm = String((el && el.value) || 'viewer'); },
+  async createPinInvite(){
+    if (!guard('admin')) return;
+    const c = collabState();
+    const s = pinInviteState();
+    const labelEl = $('inviteLabelInput');
+    const label = String((labelEl ? labelEl.value : s.label) || '').trim().slice(0, 20);
+    const permEl = $('invitePermSelect');
+    const permVal = permEl ? permEl.value : s.perm;
+    s.label = label; s.perm = permVal;
+    if (!inviteStoreReady()) {
+      setRoleNote('pinInviteLocalNote', '먼저 아래 [회장님 로그인 · 연결]에서 로그인하시면 승인번호를 만들 수 있어요.', true);
+      toast('먼저 [회장님 로그인 · 연결]에서 로그인하시면 승인번호를 만들 수 있어요');
+      return;
+    }
+    if (!label) { setRoleNote('pinInviteError', '직위 이름을 고르거나 입력해 주세요 (예: 총무부장, 홍보부장, 서기).', true); toast('직위를 고르거나 입력하세요'); return; }
+    const all = rolePresets();
+    const adminP = adminPreset();
+    const adminName = (adminP && adminP.label) || '회장';
+    if (label === adminName) { setRoleNote('pinInviteError', '⚠️ ' + adminName + '(관리자) 직위는 승인번호로 초대할 수 없어요. 다른 직위 이름을 입력해 주세요.', true); toast('회장(관리자) 직위는 승인번호로 초대할 수 없어요 — 다른 직위 이름을 입력해 주세요'); return; }
+    const pendingP = all.find(p => p.key === 'pending');
+    if (pendingP && label === pendingP.label) { setRoleNote('pinInviteError', '⚠️ 승인대기 직위는 승인번호 초대에 쓸 수 없어요. 다른 직위 이름을 입력해 주세요.', true); toast('승인대기 직위는 승인번호 초대에 쓸 수 없어요'); return; }
+    // 1) 기존 직위(프리셋) 이름과 같으면 그 직위 사용 · 없으면 새 직위로 자동 추가
+    const f = pinPermFields(permVal);
+    let preset = null;
+    for (let i = 0; i < all.length; i++) { if (all[i].key !== 'admin' && all[i].permissionRole !== 'pending' && all[i].label === label) { preset = all[i]; break; } }
+    let autoAdded = false;
+    if (!preset) {
+      let seq = 0, key = '';
+      do { seq++; key = 'r_' + (Date.now().toString(36) + seq + Math.random().toString(36).slice(2, 4)).slice(-12); } while (presetByKey(key));
+      preset = { key: key, label: label, permissionRole: f.role, canAudit: f.canAudit, maskSensitive: f.maskSensitive, builtin: false };
+      const idx = all.findIndex(x => x.key === 'pending');
+      if (idx >= 0) all.splice(idx, 0, preset); else all.push(preset);
+      autoAdded = true;
+      syncRolePresetsToRemote();
+    }
+    const pin = genPinCode((c.invites || []).filter(i => i && i.active !== false).map(i => i.code).concat([c.inviteCode || '']));
+    const doc = { code: pin, role: f.role, roleLabel: label, presetKey: preset.key, canAudit: f.canAudit, maskSensitive: f.maskSensitive, createdBy: c.uid || c.email || adminLabel(), createdAt: nowStamp(), active: true };
+    try { await inviteStore().save(c.orgId, pin, doc); }
+    catch (e) { handleCollabError(e, '초대장을 만들지 못했습니다'); return; }
+    const inv = normalizeInviteDoc(doc);
+    c.invites = (c.invites || []).filter(x => x.code !== pin);
+    c.invites.push(inv);
+    logAudit(autoAdded ? '직위 추가' : '승인번호 초대 생성', (autoAdded ? label + ' (' + roleInvitePermText(preset) + ') · ' : '') + '[' + label + '] ' + pin);
+    const text = pinInviteMessage(inv);
+    ui.lastPinInvite = { code: pin, label: label, text: text };
+    const okCopy = await copyToClipboard(text);
+    save({remote: true}); render();
+    const newMsg = autoAdded ? ('새 직위 [' + label + ']이(가) 자동 추가되고 승인번호 ' + pin + '이 만들어졌어요!' + (okCopy ? ' (초대장 복사됨)' : '')) : ('🎉 [' + label + '] 승인번호 ' + pin + ' 초대장을 만들고 복사했어요 — 카톡에 붙여넣으세요');
+    toast(okCopy || autoAdded ? newMsg : ('🎉 [' + label + '] 승인번호 ' + pin + ' 초대장을 만들었어요 — [📋 복사]를 눌러 주세요'));
+  },
+  async copyPinInvite(code){
+    const c = collabState();
+    const inv = (c.invites || []).find(x => x.code === code);
+    if (!inv) { toast('초대장을 찾을 수 없습니다'); return; }
+    const ok = await copyToClipboard(pinInviteMessage(inv));
+    toast(ok ? ('[' + (inv.roleLabel || inv.code) + '] 승인번호 ' + inv.code + ' 초대장을 복사했습니다') : '복사 실패 — 길게 눌러 복사하세요');
+  },
+  async cancelPinInvite(code){
+    if (!guard('admin')) return;
+    const c = collabState();
+    const inv = (c.invites || []).find(x => x.code === code);
+    if (!inv) return;
+    try { await inviteStore().update(c.orgId, code, { active: false, cancelledAt: nowStamp(), cancelledBy: c.uid || c.email || '' }); }
+    catch (e) { handleCollabError(e, '승인번호 취소 실패'); return; }
+    c.invites = (c.invites || []).filter(x => x.code !== code);
+    if (ui.lastPinInvite && ui.lastPinInvite.code === code) ui.lastPinInvite = null;
+    logAudit('승인번호 취소', '[' + (inv.roleLabel || inv.role) + '] ' + code);
+    save({remote: true}); render();
+    toast('승인번호 ' + code + '를 취소했습니다 — 이 번호로는 더 이상 시작할 수 없어요');
+  },
   /* ---------- v1.2.4 직위(역할) 프리셋 수정·추가·삭제 ---------- */
   saveRolePreset(key){
     if (!guard('admin')) return;
@@ -4700,7 +5118,17 @@ window.Council = {
     validInviteDoc: validInviteDoc,
     roleInviteLinkFor: roleInviteLinkFor,
     setInviteStore: function(store){ inviteStoreOverride = store || null; },
-    loadInvites: function(){ return loadInvites(); }
+    loadInvites: function(){ return loadInvites(); },
+    /* v1.3.0 승인번호 6자리 입장 · 초대장 만들기 */
+    isPinCode: isPinCode,
+    genPinCode: genPinCode,
+    pinInviteLink: pinInviteLink,
+    pinInviteMessage: pinInviteMessage,
+    pinMemberPayload: pinMemberPayload,
+    pinPermOptions: pinPermOptions,
+    pinPermFields: pinPermFields,
+    setSdkOverride: function(sdk){ fbSdkOverride = sdk || null; collabRt.sdk = null; },
+    resetCollabRuntime: function(){ fbSdkOverride = null; collabRt.sdk = null; collabRt.auth = null; collabRt.db = null; collabRt.app = null; collabRt.orgId = ''; collabRt.invitesLoadedKey = ''; }
   },
   /* v1.2.3 최신 버전 새로고침 · 새 버전 감지 */
   refresh: {
@@ -4733,34 +5161,37 @@ function applyInviteFromLocation(){
     // 구버전 ?join=<orgId> 링크 (cfg 없음) — 기존 동작 그대로
     if (!join) return null;
     if (c.configured && c.orgId === join) {
-      ui.openFolds.add('collab'); if (st.onboarded) ui.tab = 'settings';
+      ui.openFolds.add('advanced'); ui.openFolds.add('collab'); if (st.onboarded) ui.tab = 'settings';
       return {mode: 'already-configured', orgId: join};
     }
     c.joinFromLink = join; c.orgId = join;
     if (code) c.enteredInvite = code;
+    if (isPinCode(code)) c.pinDraftCode = code;
     c.invitePresetKey = roleParam; c.inviteRoleLabel = hintLabel;
-    ui.openFolds.add('collab'); save({remote: true}); if (st.onboarded) ui.tab = 'settings';
+    if (!isPinCode(code)) { ui.openFolds.add('advanced'); ui.openFolds.add('collab'); }
+    save({remote: true}); if (st.onboarded) ui.tab = 'settings';
     return {mode: 'join', orgId: join};
   }
-  // 신버전: #cfg= 포함
+  // 신버전: #cfg= 포함 — 숫자 6자리 승인번호면 [🔑 승인번호로 시작하기] 카드로, 영문/숫자 코드면 기존 이메일 로그인 흐름으로
+  const pinCode = isPinCode(code);
   let cfgRaw = '';
   try { cfgRaw = new URLSearchParams(hashStr.replace(/^#/, '')).get('cfg') || ''; } catch (e) { cfgRaw = ''; }
   if (!join) {
     setInviteNotice('error', '⚠️ 초대 링크에 팀 ID(?join=)가 없어 자동 연결하지 못했어요. 회장에게 받은 초대 링크를 다시 눌러 주세요.');
-    ui.tab = 'settings'; ui.openFolds.add('collab');
+    ui.tab = 'settings'; ui.openFolds.add('advanced'); ui.openFolds.add('collab');
     cleanInviteHash();
     return {mode: 'invalid', error: 'no-join'};
   }
   if (c.uid) {
     // 이미 로그인된 상태 — 덮어쓰지 않고 안전하게 안내만 한다
-    const who = esc(c.email || '로그인한 계정');
+    const who = esc(c.displayName || c.email || '로그인한 계정');
     if (c.orgId === join) {
-      setInviteNotice('ok', '✅ 이미 <b>' + who + '</b> 계정으로 이 팀에 로그인되어 있어요. 아래에서 상태를 새로고침하거나 바로 사용하세요.');
+      setInviteNotice('ok', '✅ 이미 <b>' + who + '</b>님으로 이 팀에 로그인되어 있어요. 아래에서 상태를 새로고침하거나 바로 사용하세요.');
       cleanInviteUrlAll();
     } else {
       setInviteNotice('warn', '⚠️ 이미 <b>' + who + '</b> 계정으로 <b>' + esc(c.orgName || c.orgId) + '</b>에 로그인되어 있어요. <b>' + esc(join) + '</b> 팀으로 옮기려면 먼저 아래 [로그아웃]을 누른 뒤 이 초대 링크를 다시 열어 주세요.');
     }
-    ui.tab = 'settings'; ui.openFolds.add('collab');
+    ui.tab = 'settings'; if (!pinCode) { ui.openFolds.add('advanced'); ui.openFolds.add('collab'); }
     return {mode: 'already-logged-in', orgId: join, sameOrg: c.orgId === join};
   }
   let cfg;
@@ -4770,26 +5201,33 @@ function applyInviteFromLocation(){
     const msg = String((e && e.message) || e);
     setInviteNotice('error', '⚠️ ' + esc(msg) + ' 링크가 잘못되었거나 일부가 빠졌을 수 있어요. 회장에게 받은 초대 링크를 다시 눌러 주세요.');
     c.joinFromLink = join; c.orgId = join; if (code) c.enteredInvite = code;
-    ui.tab = 'settings'; ui.openFolds.add('collab');
+    ui.tab = 'settings'; if (!pinCode) { ui.openFolds.add('advanced'); ui.openFolds.add('collab'); }
     cleanInviteHash();
     save({remote: true});
     return {mode: 'invalid', error: msg, orgId: join};
   }
-  // 정상 초대 링크: firebaseConfig·팀 ID·초대 코드 자동 저장 + Firebase 자동 연결
+  // 정상 초대 링크: firebaseConfig·팀 ID·초대 코드 자동 저장 + Firebase 자동 연결 대기
   c.config = cfg; c.orgId = join; c.orgName = ''; c.enteredInvite = code || '';
+  if (pinCode) c.pinDraftCode = code;
   c.invitePresetKey = roleParam; c.inviteRoleLabel = hintLabel;
   c.configured = true; c.status = 'connecting'; c.statusMsg = 'Firebase 연결 중…';
   c.sim = ''; c.cloudEmpty = false; c.joinFromLink = join; c.inviteCode = '';
-  if (!st.onboarded) st.onboarded = true; // 새 기기도 링크만 누르면 바로 로그인 화면으로
-  ui.tab = 'settings'; ui.openFolds.add('collab');
-  if (roleParam && hintLabel) {
-    setInviteNotice('ok', '🎉 [' + esc(hintLabel) + '] 직위로 초대받으셨어요! 이메일·비밀번호만 입력하면 바로 업무를 시작할 수 있어요.');
+  if (!st.onboarded) st.onboarded = true; // 새 기기도 링크만 누르면 바로 시작 화면으로
+  ui.tab = 'settings';
+  if (pinCode) {
+    // v1.3.0: 승인번호 6자리 — 번호는 자동으로 채워 두고, 받는 사람은 [내 이름]만 입력하면 된다 (이메일·비밀번호 없음)
+    setInviteNotice('ok', '🔑 승인번호 <b>' + esc(code) + '</b> 가 준비됐어요! 아래 <b>[내 이름]</b>만 입력하고 [시작하기]를 누르면 바로 시작돼요.');
   } else {
-    setInviteNotice('ok', '🎉 팀 초대 링크가 자동 적용됐어요! 이메일·비밀번호만 입력하고 [처음이면 계정 만들기]를 눌러 주세요.');
+    ui.openFolds.add('advanced'); ui.openFolds.add('collab');
+    if (roleParam && hintLabel) {
+      setInviteNotice('ok', '🎉 [' + esc(hintLabel) + '] 직위로 초대받으셨어요! 이메일·비밀번호만 입력하면 바로 업무를 시작할 수 있어요.');
+    } else {
+      setInviteNotice('ok', '🎉 팀 초대 링크가 자동 적용됐어요! 이메일·비밀번호만 입력하고 [처음이면 계정 만들기]를 눌러 주세요.');
+    }
   }
   save({remote: true});
   cleanInviteUrlAll();
-  return {mode: 'auto', orgId: join, code: code, config: cfg};
+  return {mode: 'auto', orgId: join, code: code, config: cfg, pin: pinCode};
 }
 
 async function startCollabAutoConnect(){
@@ -4819,7 +5257,8 @@ function init(){
   else {
     // 저장된 firebaseConfig 가 있으면 다시 열어도 자동 재연결 (로그인 세션 복원)
     const c0 = collabState();
-    if (c0.configured && c0.config && !c0.uid && !c0.sim) startCollabAutoConnect().catch(() => {});
+    if (c0.configured && c0.config && c0.authMode === 'anon' && !c0.sim) startCollabAutoConnect().catch(() => {});
+    else if (c0.configured && c0.config && !c0.uid && !c0.sim) startCollabAutoConnect().catch(() => {});
   }
   window.addEventListener('offline', () => { if (collabActive()) { const c = collabState(); c.status = 'offline'; c.statusMsg = '오프라인 대기 — 연결되면 자동 재동기화'; save({remote: true}); if (ui.tab === 'settings') render(); } });
   window.addEventListener('online', () => { if (collabActive()) { const c = collabState(); c.status = 'online'; c.statusMsg = '실시간 동기화 중'; save({remote: true}); pushLocalChanges().catch(() => {}); if (ui.tab === 'settings') render(); } });
