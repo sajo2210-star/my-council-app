@@ -1,0 +1,40 @@
+rules_version = '2';
+
+// 학생회 자동화 v1.1.0 — Storage 보안 규칙 (영수증 사진)
+// ④ 설정 → 팀 공유(Firebase) → "Storage 규칙 복사" 버튼으로 복사해
+// Firebase 콘솔 → Storage → 규칙 탭에 붙여넣고 [게시]하세요.
+//
+// 경로: organizations/{orgId}/receipts/{receiptId}.jpg
+// 사진은 올리기 전에 브라우저에서 긴 변 1280px · JPEG 품질 0.75 로 압축합니다(무료 한도 절약).
+// 역할(role)은 Firestore 의 organizations/{orgId}/members/{uid}.role 을 그대로 확인합니다.
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function roleOf(orgId) {
+      return !signedIn() ? 'none'
+        : !firestore.exists(/databases/(default)/documents/organizations/$(orgId)/members/$(request.auth.uid)) ? 'none'
+        : firestore.get(/databases/(default)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data.role;
+    }
+
+    match /organizations/{orgId}/receipts/{fileName} {
+      // 팀원(admin·editor·viewer)만 읽기
+      allow read: if roleOf(orgId) in ['admin', 'editor', 'viewer'];
+      // 편집자·관리자만 쓰기 (2MB 이하 이미지만)
+      allow write: if roleOf(orgId) in ['admin', 'editor']
+        && request.resource.size < 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      // 삭제는 관리자만
+      allow delete: if roleOf(orgId) == 'admin';
+    }
+
+    // 그 밖의 경로는 모두 거부
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

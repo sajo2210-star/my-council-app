@@ -196,6 +196,35 @@ html[data-theme="dark"] .toast{background:#E5EAF3;color:#0B1220}
   .line-item .amt{width:60px;flex-basis:60px}
 }
 
+/* ===== v1.1.0 팀 공유(Firebase) · RBAC ===== */
+.chip.sync{background:var(--gray-bg);font-weight:700;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.chip.sync-online{background:var(--green-bg);color:var(--green)}
+.chip.sync-offline,.chip.sync-connecting,.chip.sync-demo{background:var(--amber-bg);color:var(--amber)}
+.chip.sync-error,.chip.sync-pending{background:var(--red-bg);color:var(--red)}
+.chip.sync-local{background:var(--gray-bg);color:var(--muted)}
+.chip.sync-need_login{background:var(--blue-bg);color:var(--accent-text)}
+#topSaved{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.collab-guide{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px}
+.collab-guide-title{font-size:13px;font-weight:800;margin-bottom:4px}
+ol.collab-steps{margin:0;padding-left:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.collab-step{font-size:12px;line-height:1.5;border-left:3px solid var(--accent);padding:2px 0 2px 8px;word-break:break-word}
+.collab-step b{display:block;font-size:13px}
+.collab-step code,.collab-guide code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--gray-bg);border-radius:4px;padding:0 4px;font-size:11px;word-break:break-all}
+.collab-note{background:var(--blue-bg);color:var(--accent-text);border-radius:10px;padding:8px 10px;font-size:12px;margin-bottom:8px;word-break:break-word}
+.collab-error{background:var(--red-bg);color:var(--red);border-radius:10px;padding:8px 10px;font-size:12px;margin-top:6px;word-break:break-word}
+.member-row{border:1px dashed var(--line);border-radius:10px;padding:8px;margin-bottom:6px}
+.member-row select,.member-row input{font-size:12px}
+.read-only-banner{background:var(--amber-bg);color:var(--amber);font-weight:700;font-size:12px}
+.pending-card{text-align:center;padding:22px 14px}
+.pending-emoji{font-size:40px;line-height:1}
+.pending-card h3{margin:6px 0 4px}
+.pending-card .kv{text-align:left;margin-top:8px}
+.comment-item{border-top:1px dashed var(--line);padding:6px 0}
+.comment-text{font-size:13px;white-space:pre-wrap;word-break:break-word;margin-top:2px}
+.audit-list{display:flex;flex-direction:column;gap:2px;word-break:break-word}
+input:disabled,select:disabled,textarea:disabled{opacity:.62;cursor:not-allowed}
+#collabConfigInput{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+
 @media print{
   @page{size:A4;margin:0}
   html,body{background:#fff !important}

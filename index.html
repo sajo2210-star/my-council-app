@@ -24,6 +24,7 @@
     <span id="topMask" class="chip mask hidden">🔒 마스킹 뷰</span>
     <span id="topSaved" class="muted small">아직 저장 전</span>
     <span class="spacer"></span>
+    <span id="topSync" class="chip sync sync-local" data-sync-state="local" onclick="App.openCollab()" title="팀 공유 상태 — 눌러서 설정 열기">💾 로컬 전용</span>
     <button class="icon-btn" id="btnTheme" onclick="App.toggleTheme()" title="다크/라이트">🌙</button>
   </div>
 </header>
@@ -35,7 +36,7 @@
   <button data-tab="tasks" onclick="App.go('tasks')">② 할 일</button>
   <button data-tab="audit" onclick="App.go('audit')">③ 감사</button>
   <button data-tab="settings" onclick="App.go('settings')">④ 설정</button>
-  <span class="ver" id="version">v1.0.0</span>
+  <span class="ver" id="version">v1.1.0</span>
 </nav>
 
 <div id="modal" class="overlay hidden"></div>
