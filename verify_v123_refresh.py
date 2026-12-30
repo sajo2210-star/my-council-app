@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""학생회 자동화 v1.2.3 — Playwright 헤드리스 전수 검증 (verify_v123_refresh.py)
+"""학생회 자동화 v1.2.4 — Playwright 헤드리스 전수 검증 (verify_v123_refresh.py)
 
 검증 범위
-  A. 부팅·버전(v1.2.3)·sw.js(CACHE_NAME v1.2.3 · message SKIP_WAITING · activate 는 my-council-app-* 만 정리)
+  A. 부팅·버전(v1.2.4)·sw.js(CACHE_NAME v1.2.4 · message SKIP_WAITING · activate 는 my-council-app-* 만 정리)
   B. 상단 헤더 🔄 새로고침 버튼 — 존재·접근성(aria-label/title)·크기·테마 버튼 오른쪽·390px 겹침/넘침 0
   C. ④ 설정 상단 [🔄 최신 버전으로 새로고침] 카드 — 문구·primary·첫 카드·390px 폭/높이
   D. 온라인 새로고침 — '확인 중…' 진행 표시 → SW/캐시 정리 → 리로드
@@ -11,11 +11,11 @@
      · localStorage 100% 보존(행사 3건 · firebaseConfig 7키 · 테마 light · 영수증/장부/조직도)
      · _v 캐시버스터는 로드 후 주소창에서 즉시 정리(깨끗한 URL)
   E. 오프라인 상태 버튼 클릭 — 캐시 미삭제 · 리로드 없음 · '오프라인 상태라 업데이트할 수 없어요' 토스트 · 앱 화면 유지
-  F. 새 버전 자동 감지(임시 복사본에 v1.2.4-dev sw.js 배포) — visibilitychange → updatefound →
+  F. 새 버전 자동 감지(임시 복사본에 v1.2.5-dev sw.js 배포) — visibilitychange → updatefound →
      슬림 배너 '🆕 새 버전이 있어요! 업데이트' 표시 · 본문 가림 0 · 배너 클릭 → 리로드
   G. 하단 탭바 시인성·터치 영역 — 4탭 한 줄(390px) · 글자 15px(≥14) · 굵기 ≥600 · 터치 높이 ≥56px ·
      활성 탭 굵기 800 + 필 배경 + 하단 바 · 넘침 0
-  H. 카피라이트 푸터 — '© 2026 최우영 · 경남대학교 로컬크리에이터학과 학생자치회 · MIT License …' · v1.2.3 ·
+  H. 카피라이트 푸터 — '© 2026 최우영 · 경남대학교 로컬크리에이터학과 학생자치회 · MIT License …' · v1.2.4 ·
      탭바에 가리지 않음(스크롤 최하단) · 인쇄(@media print)에서는 숨김
   I. 390 / 1280 가로 넘침 0 (행사·설정)
   J. 스크린샷 tool-results/pwa_council_v123_header_390_dark.png (상단 🔄 + 커진 하단 탭)
@@ -125,9 +125,9 @@ def main():
         browser = pw.chromium.launch()
 
         # =====================================================================
-        # A. 부팅 · 버전(v1.2.3) · sw.js v1.2.3 규칙
+        # A. 부팅 · 버전(v1.2.4) · sw.js v1.2.4 규칙
         # =====================================================================
-        print("\n[A] 부팅 · 버전(v1.2.3) · 서비스워커 v1.2.3 규칙")
+        print("\n[A] 부팅 · 버전(v1.2.4) · 서비스워커 v1.2.4 규칙")
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, timezone_id="Asia/Seoul", locale="ko-KR")
         page = ctx.new_page()
         attach(page, "A:")
@@ -135,23 +135,23 @@ def main():
             page.goto(base, wait_until="load")
             page.wait_for_function("() => window.__councilReady === true", timeout=8000)
             page.wait_for_timeout(300)
-            check("A1 타이틀·하단 버전 v1.2.3·Council.version v1.2.3·푸터 버전 v1.2.3",
-                  "학생회 자동화" in page.title() and page.locator("#version").inner_text().strip() == "v1.2.3"
-                  and page.evaluate("Council.version") == "v1.2.3" and page.locator("#footerVersion").inner_text().strip() == "v1.2.3",
+            check("A1 타이틀·하단 버전 v1.2.4·Council.version v1.2.4·푸터 버전 v1.2.4",
+                  "학생회 자동화" in page.title() and page.locator("#version").inner_text().strip() == "v1.2.4"
+                  and page.evaluate("Council.version") == "v1.2.4" and page.locator("#footerVersion").inner_text().strip() == "v1.2.4",
                   (page.title(), page.locator("#version").inner_text(), page.evaluate("Council.version")))
             sw_txt = (ROOT / "sw.js").read_text(encoding="utf-8")
             app_txt = (ROOT / "app.js").read_text(encoding="utf-8")
             idx_txt = (ROOT / "index.html").read_text(encoding="utf-8")
-            check("A2 sw.js CACHE_NAME = \"my-council-app-v1.2.3\" · CACHE_PREFIX = \"my-council-app-\"",
-                  'CACHE_NAME = "my-council-app-v1.2.3"' in sw_txt and 'CACHE_PREFIX = "my-council-app-"' in sw_txt, sw_txt[:160])
+            check("A2 sw.js CACHE_NAME = \"my-council-app-v1.2.4\" · CACHE_PREFIX = \"my-council-app-\"",
+                  'CACHE_NAME = "my-council-app-v1.2.4"' in sw_txt and 'CACHE_PREFIX = "my-council-app-"' in sw_txt, sw_txt[:160])
             check("A3 sw.js message 이벤트: SKIP_WAITING 수신 시 self.skipWaiting() 호출",
                   'addEventListener("message"' in sw_txt and '"SKIP_WAITING"' in sw_txt and "self.skipWaiting()" in sw_txt,
                   sw_txt[-900:])
             act = sw_txt[sw_txt.find('addEventListener("activate"'):sw_txt.find('addEventListener("message"')]
             check("A4 sw.js activate: my-council-app-* 접두사 캐시만 정리(다른 앱 캐시 보존)",
                   "indexOf(CACHE_PREFIX) === 0" in act and "k !== CACHE_NAME" in act, act[:400])
-            check("A5 app.js APP_VERSION v1.2.3 · APP_CACHE_PREFIX · visibilitychange 자동 확인 · updatefound 감지",
-                  "const APP_VERSION = 'v1.2.3'" in app_txt and "const APP_CACHE_PREFIX = 'my-council-app-'" in app_txt
+            check("A5 app.js APP_VERSION v1.2.4 · APP_CACHE_PREFIX · visibilitychange 자동 확인 · updatefound 감지",
+                  "const APP_VERSION = 'v1.2.4'" in app_txt and "const APP_CACHE_PREFIX = 'my-council-app-'" in app_txt
                   and "addEventListener('visibilitychange'" in app_txt and "addEventListener('updatefound'" in app_txt
                   and "updateViaCache: 'none'" in app_txt)
             check("A6 index.html: 헤더 #btnRefresh(aria-label='새로고침 · 최신 버전 확인') · #btnUpdateChip · #appFooter",
@@ -161,8 +161,8 @@ def main():
             page.wait_for_selector(".event-card[data-event-id='e1']", timeout=8000)
             page.wait_for_timeout(300)
             ctrl = page.evaluate(SW_WAIT_CONTROLLER)
-            check("A7 서비스워커 등록·활성·페이지 제어(controller) · 캐시 my-council-app-v1.2.3 생성",
-                  ctrl == "controlled" and "my-council-app-v1.2.3" in cache_keys(page), (ctrl, cache_keys(page)))
+            check("A7 서비스워커 등록·활성·페이지 제어(controller) · 캐시 my-council-app-v1.2.4 생성",
+                  ctrl == "controlled" and "my-council-app-v1.2.4" in cache_keys(page), (ctrl, cache_keys(page)))
         except Exception:
             check("A 그룹 예외 없이 실행", False, traceback.format_exc()[-500:])
 
@@ -242,8 +242,8 @@ def main():
             check("C2 ④ 설정의 첫 카드(상단) · 390px 화면 안(스크롤 없이 보임) · 버튼 높이 ≥ 34px · 폭 여유(넘침 0)",
                   c1 and c1["firstId"] == "updateCard" and c1["top"] < 420 and c1["bottom"] < 844 and c1["h"] >= 34
                   and c1["w"] <= c1["innerW"] and c1["cardW"] <= c1["innerW"], c1)
-            check("C3 카드에 버전 배지 v1.2.3 · 안내문 '새 버전이 나오면 자동으로 알려 드려요' · 보존 안내 문구",
-                  c1 and c1["badge"] == "v1.2.3" and "새 버전이 나오면 자동으로 알려 드려요" in c1["hint"]
+            check("C3 카드에 버전 배지 v1.2.4 · 안내문 '새 버전이 나오면 자동으로 알려 드려요' · 보존 안내 문구",
+                  c1 and c1["badge"] == "v1.2.4" and "새 버전이 나오면 자동으로 알려 드려요" in c1["hint"]
                   and "저장된 자료는 그대로" in page.locator("#updateCard").inner_text(), c1)
             c4 = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
             check("C4 390px 설정 탭 가로 넘침 0", c4 <= 1, c4)
@@ -280,8 +280,8 @@ def main():
               await c2.put('/__other__', new Response('other'));
               return await caches.keys();
             }""")
-            check("D2 시드: 옛 캐시 my-council-app-v1.2.2 + 다른 앱 캐시 other-app-cache + 현재 my-council-app-v1.2.3 공존",
-                  "my-council-app-v1.2.2" in seeded and "other-app-cache" in seeded and "my-council-app-v1.2.3" in seeded, seeded)
+            check("D2 시드: 옛 캐시 my-council-app-v1.2.2 + 다른 앱 캐시 other-app-cache + 현재 my-council-app-v1.2.4 공존",
+                  "my-council-app-v1.2.2" in seeded and "other-app-cache" in seeded and "my-council-app-v1.2.4" in seeded, seeded)
             check("D3 시동 직후 자동 감지 배너는 숨김(최신 버전)",
                   page.locator("#btnUpdateChip").is_hidden() and page.evaluate("!document.getElementById('top').classList.contains('has-update')"))
 
@@ -302,8 +302,8 @@ def main():
             page.wait_for_function("() => window.__councilReady === true && typeof window.__beforeRefresh === 'undefined'", timeout=15000)
             page.wait_for_timeout(600)
             after = read_state(page)
-            check("D5 새로고침 리로드 완료(새 문서 · __councilReady) · 버전 v1.2.3",
-                  after["events"] == 3 and page.locator("#version").inner_text().strip() == "v1.2.3" and page.evaluate("Council.version") == "v1.2.3", after)
+            check("D5 새로고침 리로드 완료(새 문서 · __councilReady) · 버전 v1.2.4",
+                  after["events"] == 3 and page.locator("#version").inner_text().strip() == "v1.2.4" and page.evaluate("Council.version") == "v1.2.4", after)
             check("D6 주소창 캐시버스터(_v) 정리 완료 — 깨끗한 URL(쿼리 없음)",
                   after["search"] == "" and "_v=" not in after["url"] and after["url"].endswith("/index.html"), after["url"])
             check("D7 localStorage 100% 보존 — 행사 3건·영수증/장부/문서/조직도 수·firebaseConfig 7키 그대로·테마 light 유지",
@@ -319,9 +319,9 @@ def main():
                   {"stored": bool(stored_after), "cfg": chk_keys})
 
             keys_after = cache_keys(page)
-            check("D9 캐시 정리: 옛 my-council-app-v1.2.2 삭제 · 다른 앱 캐시 other-app-cache 보존 · my-council-app-v1.2.3 재생성(항목 3개 이상)",
+            check("D9 캐시 정리: 옛 my-council-app-v1.2.2 삭제 · 다른 앱 캐시 other-app-cache 보존 · my-council-app-v1.2.4 재생성(항목 3개 이상)",
                   "my-council-app-v1.2.2" not in keys_after and keys_after.get("other-app-cache") == 1
-                  and keys_after.get("my-council-app-v1.2.3", 0) >= 3, keys_after)
+                  and keys_after.get("my-council-app-v1.2.4", 0) >= 3, keys_after)
             ev_on_page = page.locator(".event-card").count()
             check("D10 리로드 후 화면: 라이트 테마 유지 · 행사 카드 3건 렌더", ev_on_page == 3
                   and page.evaluate("document.documentElement.getAttribute('data-theme')") == "light", ev_on_page)
@@ -357,12 +357,12 @@ def main():
             check("E1 오프라인 클릭 → 토스트 '오프라인 상태라 업데이트할 수 없어요 — 인터넷에 연결된 뒤 다시 눌러 주세요' 표시",
                   e1["shown"] and "오프라인 상태라 업데이트할 수 없어요" in e1["toast"] and "인터넷에 연결된 뒤" in e1["toast"], e1)
             check("E2 오프라인: 리로드/이동 없음(마커 유지) · 앱 화면 정상(본문·버전·행사 3건·설정 카드 유지, 빈 화면 아님)",
-                  e1["marker"] == 1 and e1["online"] is False and e1["bodyLen"] > 100 and e1["ver"] == "v1.2.3"
+                  e1["marker"] == 1 and e1["online"] is False and e1["bodyLen"] > 100 and e1["ver"] == "v1.2.4"
                   and e1["events"] == 3 and e1["settingsCards"] >= 3 and "학생회 자동화" in e1["title"], e1)
             keys_after_off = cache_keys(page)
             check("E3 오프라인: my-council-app-* 캐시 미삭제(항목 수 그대로) · other-app-cache 보존",
-                  keys_after_off.get("my-council-app-v1.2.3", 0) >= 3
-                  and keys_after_off.get("my-council-app-v1.2.3") == keys_before_off.get("my-council-app-v1.2.3")
+                  keys_after_off.get("my-council-app-v1.2.4", 0) >= 3
+                  and keys_after_off.get("my-council-app-v1.2.4") == keys_before_off.get("my-council-app-v1.2.4")
                   and "other-app-cache" in keys_after_off, {"before": keys_before_off, "after": keys_after_off})
             check("E4 오프라인: 버튼 잠금 해제(헤더 🔄 복귀 · 설정 버튼 활성) · localStorage 그대로",
                   e1["headTxt"] == "🔄" and e1["headDisabled"] is False and e1["setDisabled"] is False
@@ -382,37 +382,46 @@ def main():
             page.wait_for_timeout(250)
             g1 = page.evaluate("""() => {
               const tabs = document.getElementById('tabs');
-              const tr = tabs.getBoundingClientRect();
+              const tr = tabs.getBoundingClientRect(); const tcs = getComputedStyle(tabs);
               const bs = [...tabs.querySelectorAll('button')].map(b => {
                 const r = b.getBoundingClientRect(); const cs = getComputedStyle(b);
-                return {tab: b.dataset.tab, text: b.textContent.trim(), on: b.classList.contains('on'),
-                  w: Math.round(r.width), h: Math.round(r.height), left: Math.round(r.left), right: Math.round(r.right),
-                  top: Math.round(r.top), fs: parseFloat(cs.fontSize), fw: parseInt(cs.fontWeight, 10),
-                  bg: cs.backgroundColor, color: cs.color, ws: cs.whiteSpace};
+                const ico = b.querySelector('svg.tab-ico'); const ir = ico ? ico.getBoundingClientRect() : null; const ics = ico ? getComputedStyle(ico) : null;
+                const lbl = b.querySelector('.tab-label');
+                return {tab: b.dataset.tab, text: (lbl ? lbl.textContent : b.textContent).trim(), rawText: b.textContent.trim(), on: b.classList.contains('on'),
+                  w: Math.round(r.width), h: Math.round(r.height), left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top),
+                  fs: parseFloat(cs.fontSize), fw: parseInt(cs.fontWeight, 10), bg: cs.backgroundColor, color: cs.color, ws: cs.whiteSpace, br: parseFloat(cs.borderRadius),
+                  ico: !!ico, icoW: ir ? Math.round(ir.width) : 0, icoH: ir ? Math.round(ir.height) : 0,
+                  strokeW: ico ? parseFloat(ico.getAttribute('stroke-width') || ics.strokeWidth) : 0, icoFill: ics ? ics.fill : '',
+                  above: (ir && lbl) ? Math.round(lbl.getBoundingClientRect().top) >= Math.round(ir.bottom) - 1 : false};
               });
               const act = tabs.querySelector('button.on');
               let after = null;
               if (act) { const a = getComputedStyle(act, '::after'); after = {w: parseFloat(a.width), h: parseFloat(a.height), bg: a.backgroundColor, content: a.content}; }
               return {tabsTop: Math.round(tr.top), tabsH: Math.round(tr.height), bs, after,
-                ver: (document.querySelector('#tabs .ver') || {}).textContent || '', innerW: window.innerWidth};
+                ver: (document.querySelector('#tabs .ver') || {}).textContent || '',
+                verEls: tabs.querySelectorAll('.ver, #version, .tabbar-ver').length,
+                backdrop: (tcs.backdropFilter || tcs.webkitBackdropFilter || ''), innerW: window.innerWidth};
             }""")
             bs = g1["bs"]
-            check("G1 하단 탭 4개: ① 행사 · ② 할 일 · ③ 감사 · ④ 설정 (텍스트 그대로)",
-                  [b["text"] for b in bs] == ["① 행사", "② 할 일", "③ 감사", "④ 설정"], [b["text"] for b in bs])
-            check("G2 탭 글씨 확대: 4개 모두 15px(≥14px) · 굵기 700(≥600) · 한 줄(nowrap)",
-                  all(b["fs"] >= 14 and b["fw"] >= 600 and b["ws"] == "nowrap" for b in bs),
+            check("G1 하단 탭 4개: 행사 · 할 일 · 감사 · 설정 (원숫자 대신 SVG 라인 아이콘 20~22px · stroke 1.8~2.0 · 아이콘 위/라벨 아래 2단)",
+                  [b["text"] for b in bs] == ["행사", "할 일", "감사", "설정"]
+                  and all(b["ico"] and 20 <= b["icoW"] <= 24 and 20 <= b["icoH"] <= 24 and 1.8 <= b["strokeW"] <= 2.0 and b["icoFill"] == "none" and b["above"] for b in bs),
+                  [(b["text"], b["ico"], b["icoW"], b["strokeW"], b["above"]) for b in bs])
+            check("G2 탭 라벨 또렷: 4개 모두 12px 이상(실측 %.1f) · 굵기 600 이상 · 한 줄(nowrap)" % min(b["fs"] for b in bs),
+                  all(b["fs"] >= 12 and b["fw"] >= 600 and b["ws"] == "nowrap" for b in bs),
                   [(b["text"], b["fs"], b["fw"]) for b in bs])
             check("G3 터치 영역 높이 ≥ 56px (실측 %dpx) · 탭바 높이 %dpx(≥60) · 4탭 모두 같은 줄" % (min(b["h"] for b in bs), g1["tabsH"]),
                   all(b["h"] >= 56 for b in bs) and g1["tabsH"] >= 60 and (max(b["top"] for b in bs) - min(b["top"] for b in bs)) <= 1,
                   [(b["text"], b["h"], b["top"]) for b in bs])
-            check("G4 390px: 4탭이 화면 안에 여유 있게(각 폭 ≥ 84px · 왼쪽 ≥ 0 · 오른쪽 ≤ 390 · 겹침 0)",
+            check("G4 390px: 4탭이 화면 안에 여유 있게(각 폭 ≥ 84px · 왼쪽 ≥ 0 · 오른쪽 ≤ 390 · 겹침 0 · 좌우 대칭)",
                   all(b["w"] >= 84 and b["left"] >= 0 and b["right"] <= 390 for b in bs)
-                  and all(bs[i]["right"] <= bs[i + 1]["left"] for i in range(3))
-                  and (bs[-1]["right"] - bs[0]["left"]) <= 390, bs)
-            check("G5 활성 탭 즉시 구분: 굵기 800 · 필 배경(투명 아님) · 하단 강조 바(폭 ≥ 20px · 높이 ≥ 3px) · 버전 배치 유지",
-                  g1["after"] is not None and g1["after"]["w"] >= 20 and g1["after"]["h"] >= 3
-                  and "rgba(0, 0, 0, 0)" not in g1["after"]["bg"] and g1["ver"].strip() == "v1.2.3"
-                  and any(b["on"] and b["fw"] >= 700 and b["bg"] != "rgba(0, 0, 0, 0)" for b in bs), g1["after"])
+                  and all(bs[i]["right"] <= bs[i + 1]["left"] + 1 for i in range(3))
+                  and (bs[-1]["right"] - bs[0]["left"]) <= 390
+                  and abs(bs[0]["left"] - (390 - bs[-1]["right"])) <= 2, bs)
+            check("G5 활성 탭 = 은은한 둥근 알약(투명 아님 · radius ≥ 12) · 굵기 800 · 하단 막대(::after) 없음 · 탭바에 버전 글씨 없음 · 반투명 블러(blur 14px)",
+                  g1["after"] is not None and g1["after"]["content"] in ("none", "normal", "")
+                  and any(b["on"] and b["fw"] >= 700 and b["bg"] != "rgba(0, 0, 0, 0)" and b["br"] >= 12 for b in bs)
+                  and g1["ver"] == "" and g1["verEls"] == 0 and "blur(14px)" in g1["backdrop"], (g1["after"], g1["ver"], g1["backdrop"]))
             # 각 탭을 눌러 활성 탭이 하나뿐이고 그 탭이 강조되는지
             act_ok = True
             act_detail = []
@@ -428,7 +437,7 @@ def main():
                 act_detail.append((t, s))
                 if s["n"] != 1 or s["id"] != t or s["fw"] < 700 or s["bg"] == "rgba(0, 0, 0, 0)":
                     act_ok = False
-            check("G6 4개 탭 각각 눌러 활성 표시(.on 1개 · 굵기 700+ · 필 배경) · 탭 전환 동작", act_ok, act_detail)
+            check("G6 4개 탭 각각 눌러 활성 표시(.on 1개 · 굵기 700+ · 알약 배경) · 탭 전환 동작", act_ok, act_detail)
             g7 = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
             check("G7 390px 탭바 포함 가로 넘침 0", g7 <= 1, g7)
         except Exception:
@@ -452,8 +461,8 @@ def main():
             check("H1 카피라이트 푸터: '© 2026 최우영 · 경남대학교 로컬크리에이터학과 학생자치회 · MIT License (오픈소스, 누구나 자유롭게 사용)'",
                   h1 and "© 2026 최우영" in h1["text"] and "경남대학교 로컬크리에이터학과 학생자치회" in h1["text"]
                   and "MIT License" in h1["text"] and "오픈소스, 누구나 자유롭게 사용" in h1["text"] and h1["display"] != "none", h1)
-            check("H2 푸터 두 번째 줄에 '학생회 자동화 v1.2.3' · 가운데 정렬 · 폰트 11px 이상 · 페이지 하단(body 마지막) 배치",
-                  h1 and "v1.2.3" in h1["text"] and h1["fs"] >= 11 and h1["align"] == "center" and h1["inView"], h1)
+            check("H2 푸터 두 번째 줄에 '학생회 자동화 v1.2.4' · 가운데 정렬 · 폰트 11px 이상 · 페이지 하단(body 마지막) 배치",
+                  h1 and "v1.2.4" in h1["text"] and h1["fs"] >= 11 and h1["align"] == "center" and h1["inView"], h1)
             page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
             page.wait_for_timeout(300)
             h3 = page.evaluate("""() => {
@@ -521,7 +530,7 @@ def main():
             check("J 그룹 예외 없이 실행", False, traceback.format_exc()[-500:])
 
         # =====================================================================
-        # F. 새 버전 자동 감지 — 임시 복사본에 v1.2.4-dev sw.js 배포 → visibilitychange
+        # F. 새 버전 자동 감지 — 임시 복사본에 v1.2.5-dev sw.js 배포 → visibilitychange
         # =====================================================================
         print("\n[F] 새 버전 자동 감지 — 새 sw.js 배포 → visibilitychange → 슬림 배너 '🆕 새 버전이 있어요! 업데이트'")
         tmpdir = WS / "tmp" / "council_v123_upd"
@@ -542,13 +551,13 @@ def main():
             p2.click("#btnOnboardDefault")
             p2.wait_for_timeout(300)
             ctrl2 = p2.evaluate(SW_WAIT_CONTROLLER)
-            check("F1 임시 서버: v1.2.3 서비스워커 제어 상태 · 새 버전 배너 숨김",
+            check("F1 임시 서버: v1.2.4 서비스워커 제어 상태 · 새 버전 배너 숨김",
                   ctrl2 == "controlled" and p2.locator("#btnUpdateChip").is_hidden(), ctrl2)
 
-            # 새 버전 sw.js 배포 (v1.2.4-dev)
+            # 새 버전 sw.js 배포 (v1.2.5-dev)
             time.sleep(1.2)
-            sw_new = (ROOT / "sw.js").read_text(encoding="utf-8").replace("my-council-app-v1.2.3", "my-council-app-v1.2.4-dev")
-            (tmpdir / "sw.js").write_text("/* v1.2.4-dev 배포 시뮬레이션 */\n" + sw_new, encoding="utf-8")
+            sw_new = (ROOT / "sw.js").read_text(encoding="utf-8").replace("my-council-app-v1.2.4", "my-council-app-v1.2.5-dev")
+            (tmpdir / "sw.js").write_text("/* v1.2.5-dev 배포 시뮬레이션 */\n" + sw_new, encoding="utf-8")
 
             p2.evaluate("() => { document.dispatchEvent(new Event('visibilitychange')); }")
             p2.wait_for_function("() => !document.getElementById('btnUpdateChip').classList.contains('hidden')", timeout=12000)
@@ -576,7 +585,7 @@ def main():
             check("F4 스크린샷 pwa_council_v123_update_banner_390_dark.png 저장(새 버전 배너 + 헤더 🔄 + 커진 하단 탭)",
                   SHOT_BANNER.exists() and SHOT_BANNER.stat().st_size > 10000, SHOT_BANNER.stat().st_size if SHOT_BANNER.exists() else 0)
 
-            # 배너 클릭 → 새로고침(리로드) → 배너 사라짐 · 새 캐시 v1.2.4-dev
+            # 배너 클릭 → 새로고침(리로드) → 배너 사라짐 · 새 캐시 v1.2.5-dev
             p2.evaluate("() => { window.__beforeBannerUpdate = 1; }")
             p2.evaluate("() => { document.getElementById('btnUpdateChip').click(); }")
             p2.wait_for_function("() => window.__councilReady === true && typeof window.__beforeBannerUpdate === 'undefined'", timeout=15000)
@@ -587,9 +596,9 @@ def main():
                 hasUpdateCls: document.getElementById('top').classList.contains('has-update'), state: Council.refresh.state,
                 keys, search: location.search, bodyLen: document.body.innerText.length};
             }""")
-            check("F5 배너 [업데이트] 클릭 → 새로고침 → 새 워커 적용 · 배너 숨김 · 새 캐시 my-council-app-v1.2.4-dev · 옛 캐시 정리 · URL 정리",
+            check("F5 배너 [업데이트] 클릭 → 새로고침 → 새 워커 적용 · 배너 숨김 · 새 캐시 my-council-app-v1.2.5-dev · 옛 캐시 정리 · URL 정리",
                   f5["hidden"] and not f5["hasUpdateCls"] and f5["state"]["updateAvailable"] is False
-                  and "my-council-app-v1.2.4-dev" in f5["keys"] and "my-council-app-v1.2.3" not in f5["keys"]
+                  and "my-council-app-v1.2.5-dev" in f5["keys"] and "my-council-app-v1.2.4" not in f5["keys"]
                   and f5["search"] == "" and f5["bodyLen"] > 100, f5)
             ctx2.close()
             srv2.shutdown()

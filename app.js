@@ -1,5 +1,8 @@
 /* =====================================================================
-   학생회 자동화 v1.2.3 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   학생회 자동화 v1.2.4 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   v1.2.4: 직위 지정 초대 → 자동 부여 (invites/{code} + Firestore 규칙 서버 강제 · admin 초대 불가)
+           + 범용 커스텀 직위(역할 프리셋) 수정·추가·삭제 (settings.rolePresets · organizations/{orgId} 동기화)
+           + 3단계 Firebase 가이드 기본 접힘(<details>) · 회장 직위 표시 이름 수정 가능(권한·삭제 보호)
    v1.2.3: 1탭 최신 버전 새로고침(🔄 헤더·④ 설정) + 새 버전 자동 감지 배너(visibilitychange · SW updatefound)
            + 하단 탭바 시인성·터치 영역 확대(15px · 56px 이상 · 활성 탭 필+하단 바) + 카피라이트 푸터
            ※ 새로고침은 my-council-app-* 캐시만 삭제 · localStorage(행사·장부·firebaseConfig·테마)는 절대 건드리지 않음 · 오프라인은 캐시 유지
@@ -17,7 +20,7 @@
 (function () {
 'use strict';
 
-const APP_VERSION = 'v1.2.3';
+const APP_VERSION = 'v1.2.4';
 const APP_CACHE_PREFIX = 'my-council-app-';
 const STORAGE_KEY = 'council_app_v1_state';
 const APP_BASE_URL = 'https://sajo2210-star.github.io/my-council-app/';
@@ -27,11 +30,11 @@ const PHOTO_QUALITY = 0.75;
 const COLLAB_RULES = {
   firestore: `rules_version = '2';
 
-// 학생회 자동화 v1.2.0 — Firestore 보안 규칙 (5개 역할 RBAC 프리셋)
+// 학생회 자동화 v1.2.4 — Firestore 보안 규칙 (5개 역할 RBAC 프리셋 + 직위 지정 초대 invites)
 // ④ 설정 → 팀 공유(Firebase) → "Firestore 규칙 복사" 버튼으로 복사해
 // Firebase 콘솔 → Firestore Database → 규칙 탭에 붙여넣고 [게시]하세요.
 //
-// 확정 5개 역할 (회장이 팀원 역할 관리에서 언제든지 변경):
+// 확정 5개 역할 (회장이 팀원 역할 관리에서 언제든지 변경 · v1.2.4 부터 이름·권한을 커스텀 직위로 수정·추가·삭제):
 //   president        회장      — 모든 권한 (편집·삭제·규칙팩·팀원 역할 변경·백업·감사·의견)
 //   treasurer        총무부장  — 수입·지출 입력·출력·수정, 영수증 업로드, 할 일 완료, 의견 (삭제·규칙팩·역할 변경 불가)
 //   vice_president   부회장    — 열람 + 의견 (수정·삭제 불가)
@@ -40,9 +43,17 @@ const COLLAB_RULES = {
 //   pending          승인 대기 — 아무 자료도 읽지 못함
 // 하위 호환 별칭: admin→president, editor→treasurer, viewer→professor
 //
+// v1.2.4 직위 지정 초대 (organizations/{orgId}/invites/{code}):
+//   { code, role: 'editor'|'viewer'|'pending', roleLabel, presetKey, canAudit, maskSensitive, createdBy, createdAt, active }
+//   · role 은 '권한 등급'만 저장한다 — admin(회장) 직위는 초대 문서로 절대 만들 수 없다.
+//   · 회장(admin)만 생성·수정·삭제·목록(list) 가능, 로그인 사용자는 단건 get 만 허용(무단 스캔 방지).
+//   · members/{uid} create 는 유효한 초대(active == true · role != 'admin')와 role·presetKey·roleLabel·canAudit·maskSensitive
+//     가 정확히 같을 때만 해당 권한 등급으로 즉시 생성 허용 — URL(?role=) 조작으로 권한 상승 불가.
+//
 // 구조
-//   organizations/{orgId}                      팀 문서 (createdBy, name, inviteCode)
-//   organizations/{orgId}/members/{uid}        { role, roleName, email }
+//   organizations/{orgId}                      팀 문서 (createdBy, name, inviteCode, rolePresets)
+//   organizations/{orgId}/members/{uid}        { role, roleName, roleLabel, presetKey, canAudit, maskSensitive, email }
+//   organizations/{orgId}/invites/{code}       직위 지정 초대 (v1.2.4)
 //   organizations/{orgId}/events/{id}          행사
 //   organizations/{orgId}/docs/{id}            기획안·예산안·결산안·결과보고서
 //   organizations/{orgId}/receipts/{id}        영수증
@@ -87,9 +98,13 @@ service cloud.firestore {
     function isAdmin(orgId) {
       return canonRole(roleOf(orgId)) == 'president';
     }
-    // 감사 판정·지적: 회장·총무부장·대의원
+    // 감사 판정·지적: 회장·총무부장·대의원 (+ v1.2.4 직위 프리셋의 canAudit 기록)
     function canAudit(orgId) {
-      return canonRole(roleOf(orgId)) in ['president', 'treasurer', 'delegate'];
+      return canonRole(roleOf(orgId)) == 'president' || canonRole(roleOf(orgId)) == 'delegate'
+        || roleOf(orgId) == 'treasurer'
+        || (roleOf(orgId) in ['editor', 'viewer']
+            && exists(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid))
+            && get(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data.get('canAudit', false) == true);
     }
 
     match /organizations/{orgId} {
@@ -100,15 +115,60 @@ service cloud.firestore {
       allow update: if isAdmin(orgId) && request.resource.data.createdBy == resource.data.createdBy;
       allow delete: if false;
 
+      // ── v1.2.4 직위 지정 초대 (organizations/{orgId}/invites/{code}) ──
+      //   · 단건 get: 로그인 사용자(초대받은 사람이 코드로 자기 초대를 확인)
+      //   · 목록 list · 생성 · 수정 · 삭제: 회장(admin)만 (무단 스캔 방지)
+      //   · role 은 권한 등급 editor|viewer|pending 만 — admin(회장) 직위는 초대 불가
+      match /invites/{code} {
+        function inviteValid() {
+          return request.resource.data.role in ['editor', 'viewer', 'pending']
+            && request.resource.data.role != 'admin'
+            && request.resource.data.presetKey != 'admin'
+            && request.resource.data.presetKey != 'president'
+            && request.resource.data.roleLabel is string
+            && request.resource.data.roleLabel.size() > 0
+            && request.resource.data.roleLabel.size() <= 30;
+        }
+        allow get: if signedIn();
+        allow list: if isAdmin(orgId);
+        allow create: if isAdmin(orgId)
+          && request.resource.data.code == code
+          && request.resource.data.active == true
+          && inviteValid();
+        allow update: if isAdmin(orgId) && inviteValid();
+        allow delete: if isAdmin(orgId);
+      }
+
       // ── 팀원 (uid 별 역할: 5개 역할 + pending, 회장이 언제든지 변경) ──
       match /members/{uid} {
+        // v1.2.4: 직위 지정 초대(invites/{code})가 유효한지 검사 — 존재 · active == true · role != 'admin'
+        function validInvite(orgId, code) {
+          return exists(/databases/$(database)/documents/organizations/$(orgId)/invites/$(code))
+            && get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(code)).data.active == true
+            && get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(code)).data.role in ['editor', 'viewer', 'pending']
+            && get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(code)).data.role != 'admin'
+            && get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(code)).data.presetKey != 'admin'
+            && get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(code)).data.presetKey != 'president';
+        }
         allow read: if signedIn() && (request.auth.uid == uid || isAdmin(orgId) || canAudit(orgId));
-        // 본인 문서 생성: 팀을 만든 사람은 president(또는 기존 admin), 나머지는 초대 코드가 맞을 때만 pending
+        // 본인 문서 생성: ① 팀을 만든 사람은 president(또는 기존 admin)
+        //                ② 초대 코드가 맞으면 pending
+        //                ③ v1.2.4 유효한 invites/{code} 의 role·presetKey·roleLabel·canAudit·maskSensitive 와 정확히 같을 때만 즉시 부여
         allow create: if signedIn() && request.auth.uid == uid && (
           ((request.resource.data.role == 'president' || request.resource.data.role == 'admin') &&
             get(/databases/$(database)/documents/organizations/$(orgId)).data.createdBy == request.auth.uid) ||
           (request.resource.data.role == 'pending' &&
-            request.resource.data.inviteCode == get(/databases/$(database)/documents/organizations/$(orgId)).data.inviteCode)
+            request.resource.data.inviteCode == get(/databases/$(database)/documents/organizations/$(orgId)).data.inviteCode) ||
+          (request.resource.data.role in ['editor', 'viewer', 'pending']
+            && request.resource.data.role != 'admin'
+            && request.resource.data.inviteCode is string
+            && request.resource.data.inviteCode.matches('^[A-Z0-9]{4,12}$')
+            && validInvite(orgId, request.resource.data.inviteCode)
+            && request.resource.data.role == get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(request.resource.data.inviteCode)).data.role
+            && request.resource.data.presetKey == get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(request.resource.data.inviteCode)).data.presetKey
+            && request.resource.data.roleLabel == get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(request.resource.data.inviteCode)).data.roleLabel
+            && request.resource.data.canAudit == get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(request.resource.data.inviteCode)).data.canAudit
+            && request.resource.data.maskSensitive == get(/databases/$(database)/documents/organizations/$(orgId)/invites/$(request.resource.data.inviteCode)).data.maskSensitive)
         );
         // 역할 승인·변경·삭제는 회장만 (president/treasurer/vice_president/professor/delegate/pending)
         allow update: if isAdmin(orgId);
@@ -187,7 +247,8 @@ service cloud.firestore {
       allow read, write: if false;
     }
   }
-}`,
+}
+`,
   storage: `rules_version = '2';
 
 // 학생회 자동화 v1.2.0 — Storage 보안 규칙 (영수증 사진 · 5개 역할 RBAC)
@@ -258,6 +319,94 @@ const ROLE_META = {
   pending:        { key: 'pending',        canon: 'pending',        label: '승인 대기',            short: '승인 대기', badge: 'red',    desc: '관리자 승인 전에는 자료가 보이지 않습니다' }
 };
 const DEFAULT_RULEPACK = JSON.parse(document.getElementById('rulepack-default').textContent);
+
+/* ============================ v1.2.4 직위(역할) 프리셋 — 범용 커스텀 직위 ============================
+   settings.rolePresets: [{ key, label, permissionRole: 'editor'|'viewer'|'pending', canAudit, maskSensitive, builtin }]
+   - 기본 6개(회장·총무부장·부회장·교수님·대의원·승인대기) + 사용자가 이름 수정 · 새 직위 추가 · 삭제
+   - 회장(key 'admin')은 관리자 권한 고정 · 삭제 불가 (표시 이름만 수정 가능)
+   - 팀 연결 시 organizations/{orgId}.rolePresets 로 동기화, 초대 문서 invites/{code} 는 권한 등급(editor|viewer|pending)만 저장 */
+const DEFAULT_ROLE_PRESETS = [
+  { key: 'admin',          label: '회장',     permissionRole: 'editor',  canAudit: true,  maskSensitive: false, builtin: true },
+  { key: 'editor',         label: '총무부장', permissionRole: 'editor',  canAudit: true,  maskSensitive: false, builtin: true },
+  { key: 'vice_president', label: '부회장',   permissionRole: 'viewer',  canAudit: false, maskSensitive: false, builtin: true },
+  { key: 'viewer',         label: '교수님',   permissionRole: 'viewer',  canAudit: false, maskSensitive: true,  builtin: true },
+  { key: 'delegate',       label: '대의원',   permissionRole: 'viewer',  canAudit: true,  maskSensitive: false, builtin: true },
+  { key: 'pending',        label: '승인대기', permissionRole: 'pending', canAudit: false, maskSensitive: false, builtin: true }
+];
+const INVITE_ROLE_GRADES = ['editor', 'viewer', 'pending'];
+const PRESET_ICONS = { admin: '🏛', editor: '💰', vice_president: '🤝', viewer: '🎓', delegate: '🔍', pending: '⏳' };
+function defaultPresetByKey(key){ for (let i = 0; i < DEFAULT_ROLE_PRESETS.length; i++) { if (DEFAULT_ROLE_PRESETS[i].key === key) return DEFAULT_ROLE_PRESETS[i]; } return null; }
+function normalizeRolePresetItem(p){
+  if (!p || typeof p !== 'object') return null;
+  const key = String(p.key || '').trim().slice(0, 40);
+  const label = String(p.label || '').trim().slice(0, 20);
+  if (!key || !label) return null;
+  let pr = String(p.permissionRole || p.role || 'viewer');
+  if (pr === 'treasurer' || pr === 'editor') pr = 'editor';
+  else if (pr === 'pending') pr = 'pending';
+  else pr = 'viewer';
+  if (key === 'pending') pr = 'pending';
+  if (key === 'admin') pr = 'editor';
+  const isAdminP = key === 'admin';
+  return { key: key, label: label, permissionRole: pr,
+    canAudit: isAdminP ? true : (pr === 'pending' ? false : !!p.canAudit),
+    maskSensitive: (isAdminP || pr === 'pending') ? false : !!p.maskSensitive,
+    builtin: !!p.builtin || !!defaultPresetByKey(key) };
+}
+function normalizeRolePresets(src){
+  const arr = Array.isArray(src) ? src.map(normalizeRolePresetItem).filter(Boolean) : [];
+  if (!arr.length) return DEFAULT_ROLE_PRESETS.map(p => Object.assign({}, p));
+  const out = arr.slice();
+  const ai = out.findIndex(p => p.key === 'admin');
+  if (ai < 0) out.unshift(Object.assign({}, DEFAULT_ROLE_PRESETS[0]));
+  // 회장(admin) 프리셋은 항상 관리자 권한 고정
+  const ax = out.findIndex(p => p.key === 'admin');
+  out[ax] = Object.assign(out[ax], { permissionRole: 'editor', canAudit: true, maskSensitive: false, builtin: true });
+  return out;
+}
+function rolePresets(){
+  if (!st || !st.settings) return DEFAULT_ROLE_PRESETS.map(p => Object.assign({}, p));
+  if (!Array.isArray(st.settings.rolePresets) || !st.settings.rolePresets.length) st.settings.rolePresets = normalizeRolePresets(null);
+  return st.settings.rolePresets;
+}
+function presetByKey(key){ if (!key) return null; const list = rolePresets(); for (let i = 0; i < list.length; i++) { if (list[i].key === key) return list[i]; } return null; }
+function presetKeyForRole(r){
+  const k = String(r || '');
+  if (!k || k === 'local') return '';
+  if (presetByKey(k)) return k;
+  if (k === 'president') return 'admin';
+  if (k === 'treasurer') return 'editor';
+  if (k === 'professor') return 'viewer';
+  return k;
+}
+function resolvePreset(role, presetKey){
+  const list = rolePresets();
+  if (presetKey) { for (let i = 0; i < list.length; i++) { if (list[i].key === presetKey) return list[i]; } }
+  const k = presetKeyForRole(role);
+  for (let i = 0; i < list.length; i++) { if (list[i].key === k) return list[i]; }
+  // 삭제된 직위로 남아 있는 팀원/초대: 같은 키의 기본 프리셋(권한 등급)으로 안전하게 유지
+  const d = defaultPresetByKey(k) || defaultPresetByKey(presetKeyForRole(role));
+  return d ? Object.assign({}, d, { deletedPreset: true }) : null;
+}
+function presetIcon(p){ return (p && PRESET_ICONS[p.key]) || '🪪'; }
+function presetDesc(p){
+  if (!p) return '';
+  if (p.key === 'admin') return '모든 권한 — 편집·삭제·규칙팩·직위 관리·팀원 역할 변경·백업·감사·의견';
+  if (p.permissionRole === 'pending') return '승인 전에는 자료가 보이지 않습니다';
+  let d = p.permissionRole === 'editor' ? '수입·지출 입력/수정·영수증 업로드·할 일 완료 · 의견' : '열람 + 의견';
+  if (p.canAudit) d += ' · 감사 판정';
+  if (p.maskSensitive) d += ' · 민감정보 자동 마스킹';
+  return d;
+}
+function presetBadge(p){
+  if (!p) return 'gray';
+  if (p.key === 'admin') return 'blue';
+  if (p.permissionRole === 'pending') return 'red';
+  if (p.permissionRole === 'editor') return 'green';
+  return 'yellow';
+}
+function adminPreset(){ return presetByKey('admin') || DEFAULT_ROLE_PRESETS[0]; }
+function adminLabel(){ const p = adminPreset(); return (p && p.label) || '회장'; }
 
 /* ---------- 대한민국 공휴일(관공서 공휴일 + 대체공휴일) 2025~2027 내장 ---------- */
 const KR_HOLIDAYS = [
@@ -373,7 +522,8 @@ function guessDevice(){
 function freshCollab(){
   return {
     configured: false, config: null, orgId: '', orgName: '', inviteCode: '',
-    role: '', roleName: '', sim: '', enteredInvite: '',
+    role: '', roleName: '', roleLabel: '', presetKey: '', canAudit: false, maskSensitive: false, sim: '', enteredInvite: '',
+    invitePresetKey: '', inviteRoleLabel: '', invites: [], autoAssignedRole: '',
     autoMask: true,
     status: 'local', statusMsg: '',
     uid: '', email: '', displayName: '',
@@ -385,7 +535,7 @@ function freshState(rulepack){
   return {
     version: 1, onboarded: false, seq: 1,
     rulepack: deepClone(rulepack || DEFAULT_RULEPACK),
-    settings: { deviceName: guessDevice(), dark: true, maskView: false, bankBalance: null, lastSavedAt: '', budgetPlan: { carryover: 0, headcounts: {}, allocations: {} }, collab: freshCollab() },
+    settings: { deviceName: guessDevice(), dark: true, maskView: false, bankBalance: null, lastSavedAt: '', rolePresets: normalizeRolePresets(null), budgetPlan: { carryover: 0, headcounts: {}, allocations: {} }, collab: freshCollab() },
     org: [], events: [], docs: [], receipts: [], ledger: [], tasks: [], taskDone: {}, audits: [], notices: [], comments: []
   };
 }
@@ -394,8 +544,10 @@ function normalizeState(s){
   const out = Object.assign(base, s || {});
   out.rulepack = deepMerge(deepClone(DEFAULT_RULEPACK), (s && s.rulepack) || {});
   out.settings = Object.assign(base.settings, (s && s.settings) || {});
+  out.settings.rolePresets = normalizeRolePresets(out.settings.rolePresets);
   if (typeof out.settings.dark !== 'boolean') out.settings.dark = true; // v1.2.1: 기본 테마 = 다크 (직접 라이트를 고른 경우만 light 유지)
   out.settings.collab = Object.assign(freshCollab(), (s && s.settings && s.settings.collab) || {});
+  if (!Array.isArray(out.settings.collab.invites)) out.settings.collab.invites = [];
   const bp = (out.settings.budgetPlan && typeof out.settings.budgetPlan === 'object') ? out.settings.budgetPlan : {};
   out.settings.budgetPlan = { carryover: (bp.carryover === undefined || bp.carryover === null ? 0 : bp.carryover), headcounts: (bp.headcounts && typeof bp.headcounts === 'object' ? bp.headcounts : {}), allocations: (bp.allocations && typeof bp.allocations === 'object' ? bp.allocations : {}) };
   ['org','events','docs','receipts','ledger','tasks','audits','notices','comments'].forEach(k => { if (!Array.isArray(out[k])) out[k] = []; });
@@ -1360,7 +1512,23 @@ const SIM_ROLE_BTNS = [
   { k: 'delegate', label: '🔍 대의원' },
   { k: 'pending', label: '⏳ 승인대기' }
 ];
-function roleMeta(r){ return ROLE_META[r || currentRole()] || ROLE_META.local; }
+function roleMeta(r){
+  const raw = (r === undefined || r === null || r === '') ? currentRole() : String(r);
+  if (!raw || raw === 'local') return ROLE_META.local;
+  if (!st || !st.settings) return ROLE_META[raw] || ROLE_META.local;
+  const c = collabState();
+  const fromCurrent = (r === undefined || r === null || r === '' || raw === currentRole()) && !c.sim;
+  const preset = resolvePreset(raw, fromCurrent ? (c.presetKey || '') : '');
+  if (!preset) return ROLE_META[raw] || ROLE_META.local;
+  const dflt = defaultPresetByKey(preset.key);
+  const unchanged = dflt && preset.label === dflt.label;
+  if (unchanged) {
+    // 기본 이름 그대로면 기존 라벨 문자열을 100% 그대로 유지 (시뮬레이션·회귀 호환)
+    if (ROLE_META[raw] && presetKeyForRole(raw) === preset.key) return Object.assign({}, ROLE_META[raw], { preset: preset });
+    if (ROLE_META[preset.key]) return Object.assign({}, ROLE_META[preset.key], { preset: preset });
+  }
+  return { key: preset.key, label: preset.label, short: preset.label, badge: presetBadge(preset), desc: presetDesc(preset), preset: preset };
+}
 /* v1.2.0 5개 역할 프리셋: president(회장) · treasurer(총무부장) · vice_president(부회장) · professor(교수님) · delegate(대의원) (+pending)
    하위 호환: admin→president, editor→treasurer, viewer→professor */
 function canonRole(r){
@@ -1370,13 +1538,25 @@ function canonRole(r){
   return r;
 }
 function roleMetaCanon(r){ const cr = canonRole(r); return ROLE_META[cr] || ROLE_META.local; }
-/* local·president = 전부 / treasurer = 보기·편집·의견·감사 / vice_president·professor = 보기·의견 / delegate = 보기·의견·감사 / pending = 없음 */
+/* v1.2.4 직위 프리셋으로 권한 계산 — 현재 역할(또는 미리보기)의 프리셋을 찾는다 */
+function currentPreset(){
+  const r = currentRole();
+  if (!r || r === 'local') return null;
+  const c = collabState();
+  const isSim = !!c.sim && r === c.sim;
+  return resolvePreset(r, isSim ? '' : (c.presetKey || ''));
+}
+/* local·회장(admin) = 전부 / 편집 등급(editor) = 보기·편집·의견 (+ canAudit 시 감사) / 열람 등급(viewer) = 보기·의견 (+ canAudit 시 감사) / pending = 없음 */
 function perm(what){
-  const r = canonRole(currentRole());
-  if (r === 'local' || r === 'president') return true;
-  if (r === 'treasurer') return what === 'view' || what === 'edit' || what === 'comment' || what === 'audit';
-  if (r === 'vice_president' || r === 'professor') return what === 'view' || what === 'comment';
-  if (r === 'delegate') return what === 'view' || what === 'comment' || what === 'audit';
+  const r = currentRole();
+  if (r === 'local') return true;
+  const p = currentPreset();
+  if (!p) return false;
+  if (p.key === 'admin' || r === 'admin' || r === 'president') return true;
+  if (p.permissionRole === 'pending') return false;
+  if (what === 'view' || what === 'comment') return true;
+  if (what === 'edit') return p.permissionRole === 'editor';
+  if (what === 'audit') return !!p.canAudit;
   return false;
 }
 function canEdit(){ return perm('edit'); }
@@ -1387,7 +1567,39 @@ function guard(what, msg){
   toast(msg || ('권한이 없습니다 — ' + roleMeta().label + ' 권한으로는 할 수 없습니다'));
   return false;
 }
-function viewerMaskOn(){ return canonRole(currentRole()) === 'professor' && collabState().autoMask !== false; }
+function viewerMaskOn(){ const p = currentPreset(); return !!(p && p.maskSensitive) && collabState().autoMask !== false; }
+/* v1.2.4 직위 프리셋 UI 헬퍼 — 초대 드롭다운 · 팀원 역할 관리 · 미리보기 버튼이 같은 목록을 쓴다 */
+function presetOptionsByList(list){ return (list || rolePresets()).map(p => ({ v: p.key, label: memberRoleOptionLabel(p) })); }
+function memberRoleOptionLabel(p){
+  if (p.key === 'pending' && p.label === '승인대기') return '승인 대기';
+  if (p.key === 'admin' && p.label === '회장') return '회장 (관리자)';
+  if (p.key === 'editor' && p.label === '총무부장') return '총무부장 (편집자)';
+  if (p.key === 'viewer' && p.label === '교수님') return '교수님 (읽기 전용)';
+  return p.label;
+}
+function memberRoleValueForPreset(p){
+  if (!p) return 'pending';
+  // 기본 직위는 기존 저장 키 그대로(하위 호환) · 커스텀 직위는 권한 등급(editor|viewer|pending)으로 저장
+  if (defaultPresetByKey(p.key)) return p.key;
+  return p.permissionRole;
+}
+function memberRoleKey(m){
+  if (m && m.presetKey && presetByKey(m.presetKey)) return m.presetKey;
+  return roleSelKey(m ? m.role : '');
+}
+function memberRoleMeta(m){
+  if (!m) return ROLE_META.local;
+  if (m.presetKey) {
+    const p = presetByKey(m.presetKey);
+    if (p) {
+      const dflt = defaultPresetByKey(p.key);
+      if (dflt && p.label === dflt.label && ROLE_META[p.key]) return ROLE_META[p.key];
+      return { key: p.key, label: p.label, short: p.label, badge: presetBadge(p), desc: presetDesc(p), preset: p };
+    }
+  }
+  return ROLE_META[m.role] || roleMetaCanon(m.role);
+}
+function simRoleButtons(){ return rolePresets().map(p => ({ k: p.key, label: presetIcon(p) + ' ' + p.label })); }
 function effectiveMask(){ return !!(st && st.settings && (st.settings.maskView || viewerMaskOn())); }
 function mv(s){ return effectiveMask() ? maskText(s) : s; }
 function readOnlyBanner(){
@@ -2370,16 +2582,53 @@ function decodeInviteConfig(raw){
   if (!cfg.apiKey || !cfg.projectId) throw new Error('초대 링크의 Firebase 설정(#cfg)에 apiKey 또는 projectId 가 없습니다.');
   return cfg;
 }
-function inviteLink(orgId, inviteCode){
+function inviteLink(orgId, inviteCode, presetKey, roleLabelHint){
   const id = String(orgId || '');
   const c = (st && st.settings && st.settings.collab) || null;
   const codeRaw = inviteCode !== undefined ? inviteCode : (c ? c.inviteCode : '');
   const code = String(codeRaw || '').trim();
   let url = APP_BASE_URL + '?join=' + encodeURIComponent(id);
   if (code) url += '&code=' + encodeURIComponent(code);
+  if (presetKey) {
+    url += '&role=' + encodeURIComponent(presetKey);
+    // 이름이 기본값과 다를 때(이름 변경·커스텀 직위)만 UI 안내용 &rl=<직위 이름> 힌트를 붙인다 (권한은 서버 invite 문서가 강제)
+    const p = presetByKey(presetKey);
+    const dflt = p ? defaultPresetByKey(p.key) : null;
+    const lbl = String(roleLabelHint || (p ? p.label : '') || '').slice(0, 30);
+    if (lbl && (!dflt || (p && lbl !== dflt.label))) url += '&rl=' + encodeURIComponent(lbl);
+  }
   const enc = c ? encodeInviteConfig(c.config) : '';
   if (enc && enc.length <= INVITE_CFG_MAX) url += '#cfg=' + enc;
   return url;
+}
+/* v1.2.4 초대 링크 ?role= / &rl= UI 힌트를 사람이 읽는 직위 이름으로 (권한 부여 아님 — 서버 invites/{code} 기준) */
+function inviteHintLabel(roleKey, rlLabel){
+  const rl = String(rlLabel || '').trim().slice(0, 30);
+  if (rl) return rl;
+  const k = String(roleKey || '').trim();
+  if (!k) return '';
+  const p = presetByKey(k);
+  if (p && p.key !== 'admin') return p.label;
+  if (!p && k !== 'admin' && k !== 'president' && k !== 'treasurer' && k !== 'professor' && !ROLE_META[k]) return k;
+  return '';
+}
+function inviteMemberPayload(inv, code, user){
+  const grade = INVITE_ROLE_GRADES.indexOf(inv.role) >= 0 ? inv.role : 'pending';
+  const label = String(inv.roleLabel || '').slice(0, 30);
+  return {
+    role: grade, roleLabel: label, roleName: label, presetKey: String(inv.presetKey || ''),
+    canAudit: inv.canAudit === true, maskSensitive: inv.maskSensitive === true,
+    email: (user && user.email) || '', displayName: (user && user.displayName) || '',
+    joinedAt: nowStamp(), status: grade === 'pending' ? 'pending' : 'active',
+    inviteCode: String(code || ''), joinedVia: 'invite'
+  };
+}
+function validInviteDoc(inv){
+  if (!inv || typeof inv !== 'object') return false;
+  if (inv.active !== true) return false;
+  if (INVITE_ROLE_GRADES.indexOf(inv.role) < 0) return false;
+  if (inv.role === 'admin' || inv.presetKey === 'admin' || inv.presetKey === 'president') return false;
+  return true;
 }
 function setInviteNotice(kind, text){ inviteNotice.kind = kind || ''; inviteNotice.text = text || ''; }
 function inviteNoticeHTML(){
@@ -2467,7 +2716,7 @@ function loadFirebaseSdk(){
       signInWithPopup: authM.signInWithPopup, GoogleAuthProvider: authM.GoogleAuthProvider,
       signOut: authM.signOut,
       getFirestore: fsM.getFirestore, doc: fsM.doc, collection: fsM.collection,
-      getDoc: fsM.getDoc, setDoc: fsM.setDoc, deleteDoc: fsM.deleteDoc, onSnapshot: fsM.onSnapshot
+      getDoc: fsM.getDoc, setDoc: fsM.setDoc, deleteDoc: fsM.deleteDoc, updateDoc: fsM.updateDoc, getDocs: fsM.getDocs, onSnapshot: fsM.onSnapshot
     };
     return collabRt.sdk;
   }).catch(e => { fbSdkPromise = null; throw e; });
@@ -2484,6 +2733,50 @@ function collabUnsubscribeAll(){
   if (collabRt.orgUnsub) { try { collabRt.orgUnsub(); } catch (e) {} collabRt.orgUnsub = null; }
 }
 function orgDocPath(orgId){ return 'organizations/' + orgId; }
+
+/* ---------- v1.2.4 직위 지정 초대 저장소 (실제 Firestore · 테스트/오프라인에서는 주입 가능) ---------- */
+let inviteStoreOverride = null;
+function defaultInviteStore(){
+  return {
+    async save(orgId, code, data){ const sdk = collabRt.sdk, db = collabRt.db; await sdk.setDoc(sdk.doc(db, orgDocPath(orgId), 'invites', code), data); },
+    async update(orgId, code, patch){ const sdk = collabRt.sdk, db = collabRt.db; await sdk.updateDoc(sdk.doc(db, orgDocPath(orgId), 'invites', code), patch); },
+    async load(orgId){
+      const sdk = collabRt.sdk, db = collabRt.db;
+      if (!sdk || !db || !sdk.getDocs) return [];
+      const snap = await sdk.getDocs(sdk.collection(db, orgDocPath(orgId), 'invites'));
+      return (snap.docs || []).map(d => Object.assign({ code: d.id }, d.data()));
+    }
+  };
+}
+function inviteStore(){ return inviteStoreOverride || defaultInviteStore(); }
+function inviteStoreReady(){
+  if (inviteStoreOverride) return true;
+  const c = collabState();
+  return !!(c.configured && c.config && c.orgId && collabRt.db && collabRt.sdk && c.uid);
+}
+function normalizeInviteDoc(x){
+  if (!x || typeof x !== 'object' || !x.code) return null;
+  return { code: String(x.code).toUpperCase(), role: x.role || 'pending', roleLabel: x.roleLabel || '', presetKey: x.presetKey || '', canAudit: x.canAudit === true, maskSensitive: x.maskSensitive === true, createdBy: x.createdBy || '', createdAt: x.createdAt || '', active: x.active !== false };
+}
+async function loadInvites(){
+  const c = collabState();
+  if (!inviteStoreReady()) return [];
+  try {
+    const list = await inviteStore().load(c.orgId);
+    const arr = (list || []).map(normalizeInviteDoc).filter(Boolean).filter(x => x.active !== false);
+    const j = JSON.stringify(arr);
+    if (j !== JSON.stringify(c.invites || [])) { c.invites = arr; save({remote: true}); if (ui.tab === 'settings') render(); }
+    return c.invites || [];
+  } catch (e) { console.warn('초대 목록을 불러오지 못했습니다', e); return (c.invites || []); }
+}
+async function syncRolePresetsToRemote(){
+  const c = collabState();
+  if (!(collabActive() && collabRt.db && collabRt.sdk && c.status === 'online')) return;
+  if (!canAdmin()) return;
+  try {
+    await collabRt.sdk.setDoc(collabRt.sdk.doc(collabRt.db, 'organizations', c.orgId), { rolePresets: deepClone(rolePresets()) }, { merge: true });
+  } catch (e) { console.warn('직위 프리셋 동기화 실패', e); }
+}
 
 function handleCollabError(e, fallback){
   const code = String((e && e.code) || '');
@@ -2588,8 +2881,16 @@ function subscribeMember(memRef, uid){
     const d = snap.data() || {};
     c.role = d.role || 'pending';
     c.roleName = d.roleName || '';
+    c.roleLabel = d.roleLabel || '';
+    c.presetKey = d.presetKey || '';
+    c.canAudit = d.canAudit === true;
+    c.maskSensitive = d.maskSensitive === true;
     if (c.role === 'pending') { c.status = 'pending'; c.statusMsg = '관리자 승인 대기 중'; collabUnsubscribeData(); }
     else { subscribeData(); }
+    if (c.autoAssignedRole) {
+      const lbl = c.autoAssignedRole; c.autoAssignedRole = '';
+      toast('🎉 [' + lbl + '] 직위가 자동 부여됐어요 — 바로 업무를 시작할 수 있어요');
+    }
     save({remote: true}); render();
   }, err => handleCollabError(err, '팀원 정보 오류'));
   if (collabRt.orgUnsub) { try { collabRt.orgUnsub(); } catch (e) {} }
@@ -2598,6 +2899,13 @@ function subscribeMember(memRef, uid){
       const d = s.data() || {}; const c = collabState();
       if (d.name) c.orgName = d.name;
       if (d.inviteCode) c.inviteCode = d.inviteCode;
+      if (Array.isArray(d.rolePresets) && d.rolePresets.length) {
+        const incoming = JSON.stringify(normalizeRolePresets(d.rolePresets));
+        if (incoming !== JSON.stringify(rolePresets())) {
+          st.settings.rolePresets = JSON.parse(incoming);
+          save({remote: true}); if (ui.tab === 'settings') render();
+        }
+      }
       save({remote: true}); if (ui.tab === 'settings') render();
     }
   }, () => {});
@@ -2607,7 +2915,7 @@ async function handleAuthUser(user){
   const c = collabState(), sdk = collabRt.sdk, db = collabRt.db;
   if (!user) {
     collabUnsubscribeData();
-    c.uid = ''; c.email = ''; c.role = ''; c.status = 'need_login'; c.statusMsg = '로그인이 필요합니다';
+    c.uid = ''; c.email = ''; c.role = ''; c.roleLabel = ''; c.presetKey = ''; c.status = 'need_login'; c.statusMsg = '로그인이 필요합니다';
     save({remote: true}); render(); return;
   }
   c.uid = user.uid; c.email = user.email || ''; c.displayName = user.displayName || '';
@@ -2620,12 +2928,16 @@ async function handleAuthUser(user){
     isFounder = true;
     if (!c.inviteCode) c.inviteCode = genInviteCode();
     try {
-      await sdk.setDoc(orgRef, { name: c.orgName || c.orgId, createdBy: user.uid, inviteCode: c.inviteCode, createdAt: nowStamp() });
+      await sdk.setDoc(orgRef, { name: c.orgName || c.orgId, createdBy: user.uid, inviteCode: c.inviteCode, createdAt: nowStamp(), rolePresets: deepClone(rolePresets()) });
     } catch (e) { handleCollabError(e, '팀을 만들지 못했습니다'); return; }
   } else {
     const od = orgSnap.data() || {};
     if (od.name) c.orgName = od.name;
     if (od.inviteCode) c.inviteCode = od.inviteCode;
+    if (Array.isArray(od.rolePresets) && od.rolePresets.length) {
+      const incoming = JSON.stringify(normalizeRolePresets(od.rolePresets));
+      if (incoming !== JSON.stringify(rolePresets())) st.settings.rolePresets = JSON.parse(incoming);
+    }
     if (od.createdBy === user.uid) isFounder = true;
   }
   const memRef = sdk.doc(db, orgDocPath(c.orgId), 'members', user.uid);
@@ -2634,15 +2946,35 @@ async function handleAuthUser(user){
   if (!memSnap.exists()) {
     const entered = String(c.enteredInvite || '').trim().toUpperCase();
     const code = String(c.inviteCode || '').toUpperCase();
-    if (!isFounder && code && entered !== code) {
-      toast('초대 코드가 맞지 않습니다 — 회장에게 받은 6자리 초대 코드를 입력하세요');
-      c.status = 'need_login'; c.statusMsg = '초대 코드 확인 필요'; save({remote: true}); render(); return;
+    // v1.2.4: 직위 지정 초대(invites/{code}) 조회 — 실제 부여 권한은 서버(보안 규칙)가 invite.role 로 강제
+    let inv = null;
+    if (!isFounder && entered && /^[A-Z0-9]{4,12}$/.test(entered)) {
+      try {
+        const invSnap = await sdk.getDoc(sdk.doc(db, orgDocPath(c.orgId), 'invites', entered));
+        if (invSnap.exists()) inv = invSnap.data() || {};
+      } catch (e) { inv = null; }
     }
-    const role = isFounder ? 'admin' : 'pending';
-    try {
-      await sdk.setDoc(memRef, { role, roleName: isFounder ? '회장' : '', email: user.email || '', displayName: user.displayName || '', joinedAt: nowStamp(), status: role === 'admin' || role === 'president' ? 'active' : 'pending', inviteCode: entered });
-      memSnap = await sdk.getDoc(memRef);
-    } catch (e) { handleCollabError(e, '팀원 등록 실패'); return; }
+    if (!isFounder && inv) {
+      if (!validInviteDoc(inv)) {
+        setInviteNotice('warn', '⚠️ 이 초대 링크는 <b>취소되었거나 만료</b>되어 사용할 수 없어요. ' + esc(adminLabel()) + '에게 새 초대 링크를 받아 주세요.');
+        c.status = 'need_login'; c.statusMsg = '초대 취소·만료'; save({remote: true}); render(); return;
+      }
+      const payload = inviteMemberPayload(inv, entered, user);
+      try {
+        await sdk.setDoc(memRef, payload);
+        memSnap = await sdk.getDoc(memRef);
+      } catch (e) { handleCollabError(e, '초대 직위 자동 부여 실패'); return; }
+      c.autoAssignedRole = payload.roleLabel || payload.presetKey || payload.role;
+    } else if (!isFounder && code && entered !== code) {
+      toast('초대 코드가 맞지 않습니다 — ' + adminLabel() + '에게 받은 6자리 초대 코드를 입력하세요');
+      c.status = 'need_login'; c.statusMsg = '초대 코드 확인 필요'; save({remote: true}); render(); return;
+    } else {
+      const role = isFounder ? 'admin' : 'pending';
+      try {
+        await sdk.setDoc(memRef, { role, roleName: isFounder ? adminLabel() : '', email: user.email || '', displayName: user.displayName || '', joinedAt: nowStamp(), status: role === 'admin' || role === 'president' ? 'active' : 'pending', inviteCode: entered });
+        memSnap = await sdk.getDoc(memRef);
+      } catch (e) { handleCollabError(e, '팀원 등록 실패'); return; }
+    }
   }
   subscribeMember(memRef, user.uid);
 }
@@ -2747,6 +3079,117 @@ function commentCardHTML(ev){
   return h;
 }
 
+/* ---------- v1.2.4 직위 지정 초대 · 직위 프리셋 관리 UI ---------- */
+function inviteRoleSelectedKey(){
+  const list = rolePresets();
+  let hit = null;
+  for (let i = 0; i < list.length; i++) { if (list[i].key === ui.inviteRoleKey && list[i].key !== 'admin') hit = list[i]; }
+  if (!hit) hit = presetByKey('pending') || list.filter(p => p.key !== 'admin')[0] || null;
+  if (hit) ui.inviteRoleKey = hit.key;
+  return hit ? hit.key : '';
+}
+function roleInviteLinkFor(inv){
+  const c = collabState();
+  return inviteLink(c.orgId, inv.code, inv.presetKey || '', inv.roleLabel || '');
+}
+function roleInvitePermText(p){
+  if (p.permissionRole === 'pending') return '승인 대기(권한 없음)';
+  let t = p.permissionRole === 'editor' ? '편집 가능' : '열람·의견';
+  if (p.canAudit) t += '·감사';
+  if (p.maskSensitive) t += '·자동 마스킹';
+  return t;
+}
+function roleInviteBoxHTML(c){
+  if (!canAdmin()) {
+    return '<div class="tiny muted" id="roleInviteAdminNote">🔒 직위를 지정한 초대 링크는 관리자(' + esc(adminLabel()) + ')만 만들 수 있습니다.</div>';
+  }
+  const list = rolePresets().filter(p => p.key !== 'admin');
+  const selKey = inviteRoleSelectedKey();
+  const sel = presetByKey(selKey) || { key: 'pending', label: '승인대기', permissionRole: 'pending', canAudit: false, maskSensitive: false };
+  let h = '<div class="role-invite-box" id="roleInviteBox">' +
+    '<div class="sub" style="margin-top:8px">🎯 직위 지정 초대 <span class="tiny muted">— 고른 직위를 바로 부여받아 업무 시작 · ' + esc(adminLabel()) + ' 직위는 초대 불가</span></div>' +
+    '<div class="role-chips" id="inviteRoleChips" role="radiogroup" aria-label="초대할 직위 선택">';
+  list.forEach(p => {
+    const on = p.key === selKey;
+    const lbl = (p.key === 'pending' && p.label === '승인대기') ? '승인대기(기본)' : p.label;
+    h += '<button type="button" class="btn sm role-chip' + (on ? ' primary' : '') + '" data-invite-role="' + esc(p.key) + '" aria-pressed="' + (on ? 'true' : 'false') + '" onclick="App.selectInviteRole(this.dataset.inviteRole)">' + presetIcon(p) + ' ' + esc(lbl) + '</button>';
+  });
+  h += '</div>' +
+    '<div class="row" style="margin-top:6px"><button type="button" class="btn sm primary" id="btnCreateRoleInvite" onclick="App.createRoleInvite()">📋 [' + esc(sel.label) + '] 초대 링크 생성·복사</button>' +
+    '<span class="tiny muted" id="roleInviteSelHint">권한: ' + esc(roleInvitePermText(sel)) + '</span></div>' +
+    '<div class="tiny muted" id="roleInviteNote">' + (c.configured ? '버튼을 누르면 초대 문서(invites/{code})가 저장되고 링크가 복사돼요. 링크를 받은 팀원은 이메일·비밀번호만 입력하면 바로 그 직위로 업무를 시작합니다.' : '로컬 전용 모드예요 — ① firebaseConfig 를 붙여넣고 [🔌 Firebase 연결] 후 초대 링크를 만들 수 있어요.') + '</div>';
+  const invs = (c.invites || []).filter(i => i && i.code && i.active !== false);
+  h += '<div class="invite-list" id="roleInviteList">';
+  if (!invs.length) h += '<div class="tiny muted" id="roleInviteEmpty">아직 만든 직위 초대가 없습니다.</div>';
+  else {
+    h += '<div class="tiny muted" style="margin-top:6px">활성 초대 ' + invs.length + '건</div>';
+    invs.slice().reverse().forEach(inv => {
+      const lbl = inv.roleLabel || (presetByKey(inv.presetKey) || {}).label || inv.role || '';
+      h += '<div class="invite-item" data-invite-code="' + esc(inv.code) + '">' +
+        '<div class="row nowrap"><span class="badge ' + (inv.role === 'editor' ? 'green' : inv.role === 'pending' ? 'red' : 'yellow') + '">' + esc(lbl) + '</span>' +
+        '<b class="mono grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(inv.code) + '</b>' +
+        '<span class="tiny muted">' + esc(inv.createdAt || '') + '</span></div>' +
+        '<div class="copybox invite-link" tabindex="0" data-invite-link="' + esc(inv.code) + '" title="옆으로 밀어 전체 링크 보기 — 복사하면 링크 전체가 복사됩니다">' + esc(roleInviteLinkFor(inv)) + '</div>' +
+        '<div class="row invite-actions"><button type="button" class="btn sm" data-invite-copy="' + esc(inv.code) + '" onclick="App.copyRoleInvite(this.dataset.inviteCopy)">📋 링크 복사</button>' +
+        '<button type="button" class="btn sm danger" data-invite-cancel="' + esc(inv.code) + '" onclick="App.cancelRoleInvite(this.dataset.inviteCancel)">취소(비활성화)</button></div>' +
+      '</div>';
+    });
+  }
+  h += '</div></div>';
+  return h;
+}
+function rolePresetsEditorHTML(){
+  const list = rolePresets();
+  const ed = canAdmin();
+  const ro = ed ? '' : ' disabled';
+  let h = '<div class="role-preset-editor" id="rolePresetEditor">';
+  if (!ed) h += '<div class="tiny muted" id="rolePresetsNote">직위 이름·권한 수정, 새 직위 추가, 삭제는 관리자(' + esc(adminLabel()) + ')만 할 수 있습니다.</div>';
+  list.forEach(p => {
+    const isAdminP = p.key === 'admin';
+    const isPending = p.key === 'pending' || p.permissionRole === 'pending';
+    const lockPerm = isAdminP || isPending;
+    const permSel = '<select data-preset-perm="' + esc(p.key) + '"' + (ed && !lockPerm ? '' : ' disabled') + ' aria-label="' + esc(p.label) + ' 권한 유형">' +
+      (isAdminP ? '<option value="editor" selected>모든 권한(고정)</option>' : '') +
+      (isPending && p.key === 'pending' ? '<option value="pending" selected>승인 대기(권한 없음)</option>' : '') +
+      (lockPerm ? '' : '<option value="editor"' + (p.permissionRole === 'editor' ? ' selected' : '') + '>편집 가능</option><option value="viewer"' + (p.permissionRole === 'viewer' ? ' selected' : '') + '>열람·의견</option>') +
+      (isPending && p.key !== 'pending' ? '<option value="pending"' + (p.permissionRole === 'pending' ? ' selected' : '') + '>승인 대기</option>' : '') +
+      '</select>';
+    h += '<div class="role-preset-row" data-preset-row="' + esc(p.key) + '">' +
+      '<div class="row nowrap" style="margin-top:4px">' +
+        '<span class="tiny" aria-hidden="true">' + presetIcon(p) + '</span>' +
+        '<input type="text" data-preset-label="' + esc(p.key) + '" value="' + esc(p.label) + '" maxlength="20" placeholder="직위 이름" aria-label="직위 이름"' + ro + ' style="flex:1;min-width:80px">' +
+        (ed ? '<button type="button" class="btn sm primary" data-preset-save="' + esc(p.key) + '" onclick="App.saveRolePreset(this.dataset.presetSave)">저장</button>' : '') +
+        (ed && !isAdminP ? '<button type="button" class="btn sm danger" data-preset-del="' + esc(p.key) + '" onclick="App.askDeleteRolePreset(this.dataset.presetDel)">삭제</button>' : '') +
+      '</div>' +
+      '<div class="row preset-perm-row">' + permSel +
+        '<label class="tiny muted preset-toggle"><input type="checkbox" data-preset-audit="' + esc(p.key) + '"' + (p.canAudit ? ' checked' : '') + (ed && !lockPerm ? '' : ' disabled') + '> 감사</label>' +
+        '<label class="tiny muted preset-toggle"><input type="checkbox" data-preset-mask="' + esc(p.key) + '"' + (p.maskSensitive ? ' checked' : '') + (ed && !lockPerm ? '' : ' disabled') + '> 자동 마스킹</label>' +
+        (isAdminP ? '<span class="tiny muted">관리자 권한 고정 · 삭제 불가 · 이름만 수정</span>' : '') +
+      '</div>' +
+      '<div class="preset-del-msg tiny" data-preset-msg="' + esc(p.key) + '"></div>' +
+    '</div>';
+  });
+  if (ed) {
+    h += '<div class="preset-add" id="rolePresetAdd">' +
+      '<div class="row nowrap" style="margin-top:6px"><input type="text" id="newRolePresetLabel" placeholder="새 직위 이름 (예: 홍보부장)" maxlength="20" style="flex:1;min-width:90px">' +
+      '<select id="newRolePresetPerm" aria-label="새 직위 권한 유형">' +
+        '<option value="editor">편집 가능</option>' +
+        '<option value="viewer" selected>열람·의견</option>' +
+        '<option value="viewer_audit">열람·의견·감사</option>' +
+        '<option value="viewer_mask">열람·의견·자동 마스킹</option>' +
+      '</select>' +
+      '<button type="button" class="btn sm primary" id="btnAddRolePreset" onclick="App.addRolePreset()">＋ 새 직위 추가</button></div>' +
+      '<div class="tiny muted" id="rolePresetAddMsg"></div></div>';
+  }
+  h += '</div>';
+  return h;
+}
+function setRoleNote(id, text, warn){
+  const el = $(id); if (!el) return;
+  el.textContent = text || '';
+  el.className = (el.className.replace(/\s*warn/g, '')) + (warn ? ' warn' : '');
+}
+
 /* ---------- 팀 공유 설정 카드 (④ 설정 → 팀 공유) ---------- */
 function collabFoldHTML(){
   const c = collabState();
@@ -2761,18 +3204,19 @@ function collabFoldHTML(){
   if (c.joinFromLink && !c.configured) {
     h += '<div class="collab-note" id="collabJoinBanner">🔗 초대 링크로 들어오셨습니다 — 팀 ID <b>' + esc(c.joinFromLink) + '</b>. 아래 3단계로 Firebase를 연결하고 로그인하면 합류됩니다.</div>';
   }
-  if (!c.configured) h += '<div class="collab-guide" id="collabGuide">' +
-    '<div class="collab-guide-title">🚀 처음이세요? 딱 3단계면 팀 공유가 켜집니다 (무료 Spark 요금제 · 카드 등록 없음)</div>' +
+  if (!c.configured) h += '<details class="collab-guide" id="collabGuide">' +
+    '<summary class="collab-guide-title" id="collabGuideSummary">▶ 새 팀을 처음 만드는 ' + esc(adminLabel()) + '님만 펼쳐 보세요 (무료 Spark 요금제)</summary>' +
     '<ol class="collab-steps">' +
     '<li class="collab-step" data-step="1"><b>1단계 · Firebase 프로젝트 만들기</b><div>① <code>console.firebase.google.com</code> 접속 → <b>프로젝트 추가</b> → 프로젝트 이름 입력(예: 우리학과-학생회) → 계속 → Google 애널리틱스는 <b>사용 안 함</b> → <b>프로젝트 만들기</b>.</div></li>' +
     '<li class="collab-step" data-step="2"><b>2단계 · Authentication · Firestore · Storage 켜기</b><div>왼쪽 메뉴 <b>빌드</b> → <b>Authentication</b> → <b>시작하기</b> → <b>이메일/비밀번호</b> 사용 설정(Google 로그인도 켜면 편합니다). 다음 <b>빌드</b> → <b>Firestore Database</b> → <b>데이터베이스 만들기</b> → <b>프로덕션 모드</b> → 위치 <b>asia-northeast3(서울)</b> → 사용 설정. 영수증 사진을 올리려면 <b>빌드</b> → <b>Storage</b> → <b>시작하기</b>.</div></li>' +
     '<li class="collab-step" data-step="3"><b>3단계 · firebaseConfig 붙여넣기 + 보안 규칙 게시</b><div>왼쪽 ⚙️ <b>프로젝트 설정</b> → <b>일반</b> → <b>내 앱</b> → <b>&lt;/&gt;(웹)</b> 추가 → 보이는 <code>firebaseConfig</code>를 통째로 복사해 아래 칸에 붙여넣기 → <b>🔌 Firebase 연결</b>. 이어서 Firestore → <b>규칙</b> 탭에 <b>Firestore 규칙 복사</b>한 내용을 붙여넣고 <b>게시</b>, Storage → <b>규칙</b> 탭에는 <b>Storage 규칙 복사</b> 내용을 게시합니다.</div></li>' +
     '</ol>' +
-    '<div class="row" style="margin-top:6px">' +
+    '</details>' +
+    '<div class="row collab-guide-rules" style="margin:0 0 8px">' +
       '<button class="btn sm" id="btnCopyFirestoreRules" data-copy-rule="firestore">📋 Firestore 규칙 복사</button>' +
       '<button class="btn sm" id="btnCopyStorageRules" data-copy-rule="storage">📋 Storage 규칙 복사</button>' +
       '<span class="tiny muted">규칙 파일: firebase/firestore.rules · firebase/storage.rules</span>' +
-    '</div></div>';
+    '</div>';
 
   h += '<div class="sub">① firebaseConfig 붙여넣기 (이 기기에만 저장 · 저장소에는 키 없음)</div>' +
     '<textarea id="collabConfigInput" rows="4" placeholder=\'const firebaseConfig = { apiKey: "...", authDomain: "...", projectId: "...", storageBucket: "...", appId: "..." };\' spellcheck="false">' + esc(c.config ? JSON.stringify(c.config, null, 2) : '') + '</textarea>' +
@@ -2800,41 +3244,49 @@ function collabFoldHTML(){
         '<button class="btn sm" id="btnCollabSignUp" onclick="App.collabSignUpEmail()">처음이면 계정 만들기</button>' +
         '<button class="btn sm" id="btnCollabGoogle" onclick="App.collabSignInGoogle()">Google로 로그인</button></div>';
     }
+    if (!c.uid && c.inviteRoleLabel) h += '<div class="collab-note" id="collabInviteRoleNote">🎉 <b>[' + esc(c.inviteRoleLabel) + ']</b> 직위로 초대받으셨어요 — 이메일·비밀번호만 입력하면 바로 그 직위로 시작해요.</div>';
     h += '<div class="sub">③ 팀원 초대</div>' +
       '<div class="kv"><span>팀 ID</span><b id="collabOrgIdText">' + esc(c.orgId) + '</b></div>' +
       '<div class="kv"><span>초대 코드</span><b id="collabInviteCode">' + esc(c.inviteCode || '연결 후 자동 생성') + '</b></div>' +
       '<div class="copybox invite-link" id="collabInviteLink" tabindex="0" title="옆으로 밀어 전체 링크 보기 — 복사하면 링크 전체가 복사됩니다">' + esc(inviteLink(c.orgId)) + '</div>' +
       '<div class="row invite-actions"><button class="btn sm primary" id="btnCopyInvite" onclick="App.collabCopyInvite()">📋 초대 링크 복사</button>' +
-      '<span class="tiny muted" id="collabInviteGuide">팀원은 <b>링크만 누르면 자동 연결</b> → 이메일·비밀번호 입력 후 가입 → 회장 승인 후 사용합니다.</span></div>';
+      '<span class="tiny muted" id="collabInviteGuide">팀원은 <b>링크만 누르면 자동 연결</b> → 이메일·비밀번호 입력 후 가입 → ' + esc(adminLabel()) + ' 승인 후 사용합니다.</span></div>';
+    h += roleInviteBoxHTML(c);
     h += '<div class="sub">④ 첫 업로드 (로컬 → 클라우드 마이그레이션)</div>' +
       '<div class="row">' +
-      (canAdmin() ? '<button class="btn sm primary" id="btnCollabMigrate" onclick="App.collabMigrate()">⬆ 로컬 데이터를 클라우드로 첫 업로드</button>' : '<span class="tiny muted" id="collabMigrateNote">첫 업로드는 관리자(회장)만 실행할 수 있습니다.</span>') +
+      (canAdmin() ? '<button class="btn sm primary" id="btnCollabMigrate" onclick="App.collabMigrate()">⬆ 로컬 데이터를 클라우드로 첫 업로드</button>' : '<span class="tiny muted" id="collabMigrateNote">첫 업로드는 관리자(' + esc(adminLabel()) + ')만 실행할 수 있습니다.</span>') +
       '<span class="tiny muted">' + (c.migratedAt ? '마지막 업로드 ' + esc(c.migratedAt) : '아직 업로드 전') + '</span></div>' +
       (c.cloudEmpty ? '<div class="collab-note" id="collabCloudEmpty" style="margin-top:6px">☁️ 클라우드가 비어 있습니다 — 로컬 자료는 그대로 두었습니다. 관리자가 [첫 업로드]를 누르면 팀과 공유됩니다.</div>' : '');
     h += '<div class="sub">⑤ 팀원 역할 관리 (관리자 전용)</div>';
-    if (!canAdmin()) h += '<div class="tiny muted" id="collabMembersNote">팀원 역할 변경은 관리자(회장)만 할 수 있습니다.</div>';
+    if (!canAdmin()) h += '<div class="tiny muted" id="collabMembersNote">팀원 역할 변경은 관리자(' + esc(adminLabel()) + ')만 할 수 있습니다.</div>';
     const ms = c.members || [];
+    const roleOpts = presetOptionsByList();
     if (!ms.length) h += '<div class="muted small">아직 팀원이 없습니다. 팀원이 초대 링크로 로그인하면 여기에 나타납니다.</div>';
     ms.forEach(m => {
-      const mm = ROLE_META[m.role] || roleMetaCanon(m.role);
-      const selKey = roleSelKey(m.role);
+      const mm = memberRoleMeta(m);
+      const selKey = memberRoleKey(m);
       h += '<div class="member-row" data-member-uid="' + esc(m.uid) + '"><div class="row nowrap"><b class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(m.email || m.uid) + '</b>' + badge(mm.badge, mm.label) + '</div>' +
         '<div class="row" style="margin-top:4px">' +
-        '<select data-member-role="' + esc(m.uid) + '"' + (canAdmin() ? '' : ' disabled') + '>' + MEMBER_ROLE_OPTS.map(o => '<option value="' + o.v + '"' + (selKey === o.v ? ' selected' : '') + '>' + o.label + '</option>').join('') + '</select>' +
+        '<select data-member-role="' + esc(m.uid) + '"' + (canAdmin() ? '' : ' disabled') + '>' + roleOpts.map(o => '<option value="' + esc(o.v) + '"' + (selKey === o.v ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('') + '</select>' +
         '<input type="text" placeholder="표시 역할명 (예: 총무)" value="' + esc(m.roleName || '') + '" data-member-name="' + esc(m.uid) + '"' + (canAdmin() ? '' : ' disabled') + ' style="flex:1;min-width:100px">' +
         (canAdmin() ? '<button class="btn sm primary" data-member-save="' + esc(m.uid) + '" onclick="App.collabSaveMember(this.dataset.memberSave)">저장</button>' : '') +
         '</div></div>';
     });
+  } else {
+    // v1.2.4: 로컬 전용 모드에서도 직위 지정 초대 자리를 보여주고 — 만들려면 Firebase 연결이 필요하다고 안내한다
+    h += '<div class="sub">③ 팀원 초대</div>' + roleInviteBoxHTML(c);
   }
+
+  h += '<div class="sub">🪪 직위 관리 (역할 프리셋 · ' + esc(adminLabel()) + '만 수정)</div>' + rolePresetsEditorHTML();
 
   h += '<div class="sub">읽기 전용 화면 보호</div>' +
     '<div class="row" style="margin-bottom:6px"><span style="flex:1;font-size:13px">읽기 전용(교수님·대의원)에게 민감정보(이름·연락처·계좌) 자동 마스킹</span><button class="btn sm' + (c.autoMask !== false ? ' primary' : '') + '" id="btnToggleAutoMask" onclick="App.collabToggleAutoMask()">' + (c.autoMask !== false ? '켜짐' : '꺼짐') + '</button></div>';
 
-  h += '<div class="sub">🧪 역할 미리보기 (5개 역할 언제든지 전환 · 연결 없이 권한 연습)</div>' +
+  h += '<div class="sub">🧪 역할 미리보기 (직위 프리셋 언제든지 전환 · 연결 없이 권한 연습)</div>' +
     '<div class="row" id="simRoleRow">' +
-    SIM_ROLE_BTNS.map(x => '<button class="btn sm' + (c.sim && roleSelKey(c.sim) === x.k ? ' primary' : '') + '" data-sim-role="' + x.k + '" onclick="App.collabSimulate(this.dataset.simRole)">' + x.label + '</button>').join('') +
+    simRoleButtons().map(x => '<button class="btn sm' + (c.sim && presetKeyForRole(c.sim) === x.k ? ' primary' : '') + '" data-sim-role="' + esc(x.k) + '" onclick="App.collabSimulate(this.dataset.simRole)">' + esc(x.label) + '</button>').join('') +
     '<button class="btn sm' + (!c.sim ? ' primary' : '') + '" id="btnSimOff" data-sim-role="" onclick="App.collabSimulate(this.dataset.simRole)">미리보기 해제</button></div>' +
-    '<div class="tiny muted" style="margin-top:4px">미리보기는 이 기기 화면에서 권한을 흉내 내는 연습용입니다. 5개 역할: 회장(모든 권한) · 총무부장(입력·출력·수정) · 부회장(열람·의견) · 교수님(열람·의견·자동 마스킹) · 대의원(열람·의견·감사) · 승인대기. 실제 팀 공유에서는 Firebase 보안 규칙이 서버에서 강제합니다.</div>';
+    '<div class="tiny muted" style="margin-top:4px">미리보기는 이 기기 화면에서 권한을 흉내 내는 연습용입니다. 직위 관리에서 이름·권한을 바꾸거나 새 직위를 추가하면 이 버튼과 ③ 팀원 초대·⑤ 팀원 역할 관리에 바로 반영됩니다. 실제 팀 공유에서는 Firebase 보안 규칙이 서버에서 강제합니다.</div>';
   if ((c.auditLogs || []).length) {
     h += '<div class="sub">최근 기록 (auditLogs)</div><div class="audit-list" id="collabAuditLogs">' + c.auditLogs.slice(-8).reverse().map(a => '<div class="tiny muted">' + esc(a.at || '') + ' · ' + esc(a.email || a.role || '') + ' · ' + esc(a.action || '') + (a.detail ? ' — ' + esc(a.detail) : '') + '</div>').join('') + '</div>';
   }
@@ -2847,7 +3299,7 @@ function pendingView(){
   return '<div class="card pending-card" id="pendingScreen">' +
     '<div class="pending-emoji">⏳</div>' +
     '<h3>승인 대기 중입니다</h3>' +
-    '<div class="muted small">팀 <b>' + esc(c.orgName || c.orgId) + '</b>의 관리자(회장)가 역할을 승인하면 바로 들어옵니다.</div>' +
+    '<div class="muted small">팀 <b>' + esc(c.orgName || c.orgId) + '</b>의 관리자(' + esc(adminLabel()) + ')가 역할을 승인하면 바로 들어옵니다.</div>' +
     '<div class="kv"><span>로그인 계정</span><b>' + esc(c.email || c.uid || '') + '</b></div>' +
     '<div class="kv"><span>현재 상태</span><b>' + badge('red', '승인 대기 (pending)') + '</b></div>' +
     '<div class="tiny muted">승인 전에는 행사·예산·영수증 등 팀 자료가 이 화면에 표시되지 않습니다(보안 규칙으로 차단).</div>' +
@@ -3233,7 +3685,7 @@ const App = {
   rerender(){ render(); },
   onToggle(el){ const k = el.dataset.step; if (!k) return; if (el.open) ui.openSteps.add(k); else ui.openSteps.delete(k); },
   onFoldToggle(el){ const k = el.id === 'foldCollab' ? 'collab' : (el.id || '').replace(/^fold/, '').toLowerCase(); if (!k) return; if (el.open) ui.openFolds.add(k); else ui.openFolds.delete(k); },
-  openCollab(){ ui.tab = 'settings'; ui.openFolds.add('collab'); render(); window.scrollTo(0, 0); },
+  openCollab(){ ui.tab = 'settings'; ui.openFolds.add('collab'); render(); window.scrollTo(0, 0); if (canAdmin() && inviteStoreReady()) loadInvites().catch(() => {}); },
   openNewEvent(){ if (!guard('edit')) return; ui.modal = 'newEvent'; renderModal(); },
   closeModal(){ ui.modal = null; ui.modalEventId = null; renderModal(); },
   openEditEvent(){ if (!guard('edit')) return; ui.modal = 'editEvent'; ui.modalEventId = ui.eventId; renderModal(); },
@@ -3903,13 +4355,13 @@ const App = {
   collabSimulate(role){
     const c = collabState();
     const r = String(role || '');
-    if (r && !ROLE_META[r]) return;
+    if (r && !ROLE_META[r] && !presetByKey(r)) return;
     if (collabActive() && c.uid) { toast('실제 팀에 연결된 동안에는 역할 미리보기를 바꿀 수 없습니다'); return; }
     c.sim = r;
-    logAudit(r ? '역할 미리보기' : '미리보기 해제', r ? ROLE_META[r].label : '');
+    logAudit(r ? '역할 미리보기' : '미리보기 해제', r ? roleMeta(r).label : '');
     save({remote: true});
     render();
-    toast(r ? '역할 미리보기: ' + ROLE_META[r].label : '역할 미리보기 해제 — 로컬 전용');
+    toast(r ? '역할 미리보기: ' + roleMeta(r).label : '역할 미리보기 해제 — 로컬 전용');
   },
   collabToggleAutoMask(){ const c = collabState(); c.autoMask = c.autoMask === false; save({remote: true}); render(); toast(c.autoMask ? '읽기 전용 민감정보 자동 마스킹을 켰습니다' : '읽기 전용 자동 마스킹을 껐습니다'); },
   async collabConnect(){
@@ -3923,7 +4375,7 @@ const App = {
     try { cfg = parseFirebaseConfig(raw); } catch (e) { showErr(e.message); return; }
     const orgId = sanitizeOrgId(orgInput || cfg.projectId);
     if (!/^[a-z0-9][a-z0-9\-_]{2,39}$/.test(orgId)) { showErr('팀 ID는 영문 소문자·숫자·하이픈(-)으로 3~40자로 입력하세요 (예: localcreator-council).'); return; }
-    c.config = cfg; c.orgId = orgId; c.orgName = orgName || c.orgName || orgId; c.configured = true; c.status = 'connecting'; c.statusMsg = 'Firebase 연결 중…'; c.sim = ''; c.cloudEmpty = false; c.joinFromLink = '';
+    c.config = cfg; c.orgId = orgId; c.orgName = orgName || c.orgName || orgId; c.configured = true; c.status = 'connecting'; c.statusMsg = 'Firebase 연결 중…'; c.sim = ''; c.cloudEmpty = false; c.joinFromLink = ''; c.invites = []; c.invitePresetKey = ''; c.inviteRoleLabel = '';
     if (!c.inviteCode) c.inviteCode = genInviteCode();
     ui.openFolds.add('collab');
     save({remote: true}); render();
@@ -3941,7 +4393,7 @@ const App = {
     collabUnsubscribeAll();
     try { if (collabRt.app && collabRt.sdk && collabRt.sdk.deleteApp) await collabRt.sdk.deleteApp(collabRt.app); } catch (e) {}
     collabRt.app = null; collabRt.auth = null; collabRt.db = null; collabRt.orgId = ''; collabRt.lastPushed = {};
-    c.configured = false; c.config = null; c.uid = ''; c.email = ''; c.role = ''; c.roleName = ''; c.status = 'local'; c.statusMsg = ''; c.members = []; c.sim = ''; c.cloudEmpty = false;
+    c.configured = false; c.config = null; c.uid = ''; c.email = ''; c.role = ''; c.roleName = ''; c.roleLabel = ''; c.presetKey = ''; c.canAudit = false; c.maskSensitive = false; c.invitePresetKey = ''; c.inviteRoleLabel = ''; c.invites = []; c.status = 'local'; c.statusMsg = ''; c.members = []; c.sim = ''; c.cloudEmpty = false;
     save({remote: true}); render(); toast('연결 해제 — 로컬 전용으로 돌아갔습니다');
   },
   collabRefresh(){ const c = collabState(); toast(collabActive() ? ('연결 상태: ' + (c.statusMsg || syncChip().text)) : 'Firebase에 연결되어 있지 않습니다 (로컬 전용)'); render(); },
@@ -3967,7 +4419,7 @@ const App = {
   async collabSignOut(){
     try { if (collabRt.sdk && collabRt.auth) await collabRt.sdk.signOut(collabRt.auth); } catch (e) {}
     collabUnsubscribeAll();
-    const c = collabState(); c.uid = ''; c.email = ''; c.role = ''; c.roleName = ''; c.status = c.configured ? 'need_login' : 'local'; c.statusMsg = '';
+    const c = collabState(); c.uid = ''; c.email = ''; c.role = ''; c.roleName = ''; c.roleLabel = ''; c.presetKey = ''; c.canAudit = false; c.maskSensitive = false; c.invites = []; c.status = c.configured ? 'need_login' : 'local'; c.statusMsg = '';
     save({remote: true}); render(); toast('로그아웃했습니다');
   },
   async collabCopyInvite(){
@@ -4001,17 +4453,167 @@ const App = {
     const c = collabState();
     const sel = document.querySelector('[data-member-role="' + uidStr + '"]');
     const nm = document.querySelector('[data-member-name="' + uidStr + '"]');
-    const role = sel ? sel.value : '';
+    const selKey = sel ? sel.value : '';
     const roleName = nm ? nm.value.trim() : '';
-    if (!VALID_ROLES.includes(role)) { toast('역할을 고르세요'); return; }
+    // v1.2.4: 선택값 = 직위 프리셋 key (커스텀 직위 포함)
+    const p = presetByKey(selKey) || (ROLE_META[selKey] ? resolvePreset(selKey, selKey) : null);
+    if (!p) { toast('역할을 고르세요'); return; }
+    const role = memberRoleValueForPreset(p);
+    const patch = { role: role, roleLabel: p.label, presetKey: p.key, canAudit: !!p.canAudit, maskSensitive: !!p.maskSensitive, roleName: roleName };
     const m = (c.members || []).find(x => x.uid === uidStr);
-    if (m) { m.role = role; m.roleName = roleName; c.members = c.members.map(x => x.uid === uidStr ? Object.assign({}, x, {role, roleName}) : x); }
-    logAudit('역할 변경', (m && m.email ? m.email : uidStr) + ' → ' + (ROLE_META[role] ? ROLE_META[role].label : role) + (roleName ? ' (' + roleName + ')' : ''));
+    if (m) { m.role = role; m.roleName = roleName; m.roleLabel = p.label; m.presetKey = p.key; m.canAudit = !!p.canAudit; m.maskSensitive = !!p.maskSensitive; c.members = c.members.map(x => x.uid === uidStr ? Object.assign({}, x, patch) : x); }
+    logAudit('역할 변경', (m && m.email ? m.email : uidStr) + ' → ' + p.label + ' (' + roleInvitePermText(p) + ')' + (roleName ? ' · ' + roleName : ''));
     if (collabActive() && collabRt.db && collabRt.sdk && c.status === 'online') {
-      try { await collabRt.sdk.setDoc(collabRt.sdk.doc(collabRt.db, orgDocPath(c.orgId), 'members', uidStr), { role, roleName, status: 'active' }, { merge: true }); }
+      try { await collabRt.sdk.setDoc(collabRt.sdk.doc(collabRt.db, orgDocPath(c.orgId), 'members', uidStr), Object.assign({ status: 'active' }, patch), { merge: true }); }
       catch (e) { handleCollabError(e, '역할 저장 실패'); return; }
     }
     save(); render(); toast('역할을 저장했습니다');
+  },
+  /* ---------- v1.2.4 직위 지정 초대 ---------- */
+  selectInviteRole(key){
+    if (!guard('admin')) return;
+    const k = String(key || '');
+    if (k === 'admin' || k === 'president') { toast('회장 직위는 초대 링크로 자동 부여할 수 없습니다'); return; }
+    const p = presetByKey(k);
+    if (!p) return;
+    ui.inviteRoleKey = k;
+    render();
+  },
+  async createRoleInvite(){
+    if (!guard('admin')) return;
+    const c = collabState();
+    const selKey = inviteRoleSelectedKey();
+    const p = presetByKey(selKey);
+    if (!p || p.key === 'admin') { toast('회장 직위는 초대 링크로 자동 부여할 수 없습니다'); return; }
+    if (!c.configured || !c.config || !c.orgId || !inviteStoreReady()) {
+      setRoleNote('roleInviteNote', '로컬 전용 모드 또는 Firebase 미연결 상태예요 — ① firebaseConfig 를 붙여넣고 [🔌 Firebase 연결] 후 로그인하면 직위 초대 링크를 만들 수 있어요.', true);
+      toast('로컬 전용 모드 — Firebase 팀 연결 후 직위 초대 링크를 만들 수 있어요');
+      return;
+    }
+    if (INVITE_ROLE_GRADES.indexOf(p.permissionRole) < 0) { toast('이 직위는 초대 링크로 만들 수 없습니다'); return; }
+    let code = '';
+    const existing = (c.invites || []).map(x => x.code);
+    for (let i = 0; i < 6; i++) { const t = genInviteCode(); if (existing.indexOf(t) < 0 && t !== String(c.inviteCode || '').toUpperCase()) { code = t; break; } }
+    if (!code) code = genInviteCode();
+    // 권한은 '권한 등급(editor|viewer|pending)'으로만 저장 — admin(회장)은 절대 초대 불가
+    const doc = { code: code, role: p.permissionRole, roleLabel: p.label, presetKey: p.key, canAudit: !!p.canAudit, maskSensitive: !!p.maskSensitive, createdBy: c.uid || c.email || adminLabel(), createdAt: nowStamp(), active: true };
+    try { await inviteStore().save(c.orgId, code, doc); }
+    catch (e) { handleCollabError(e, '직위 초대를 만들지 못했습니다'); return; }
+    const inv = normalizeInviteDoc(doc);
+    c.invites = (c.invites || []).filter(x => x.code !== code);
+    c.invites.push(inv);
+    logAudit('직위 초대 생성', '[' + p.label + '] ' + code);
+    const link = roleInviteLinkFor(inv);
+    const okCopy = await copyToClipboard(link);
+    save({remote: true}); render();
+    toast(okCopy ? ('🎉 [' + p.label + '] 직위 초대 링크를 만들고 복사했어요 — 링크만 누르면 바로 그 직위로 시작합니다') : ('🎉 [' + p.label + '] 초대를 만들었어요 — 아래 [📋 링크 복사]를 눌러 주세요'));
+  },
+  async copyRoleInvite(code){
+    const inv = (collabState().invites || []).find(x => x.code === code);
+    if (!inv) return;
+    const ok = await copyToClipboard(roleInviteLinkFor(inv));
+    toast(ok ? ('[' + (inv.roleLabel || inv.code) + '] 초대 링크를 복사했습니다') : '복사 실패 — 길게 눌러 복사하세요');
+  },
+  async cancelRoleInvite(code){
+    if (!guard('admin')) return;
+    const c = collabState();
+    const inv = (c.invites || []).find(x => x.code === code);
+    if (!inv) return;
+    try { await inviteStore().update(c.orgId, code, { active: false, cancelledAt: nowStamp(), cancelledBy: c.uid || c.email || '' }); }
+    catch (e) { handleCollabError(e, '초대 취소 실패'); return; }
+    c.invites = (c.invites || []).filter(x => x.code !== code);
+    logAudit('초대 취소', '[' + (inv.roleLabel || inv.role) + '] ' + code);
+    save({remote: true}); render();
+    toast('초대를 취소(비활성화)했습니다 — 이 링크로는 더 이상 가입되지 않아요');
+  },
+  loadInvites(){ return loadInvites(); },
+  /* ---------- v1.2.4 직위(역할) 프리셋 수정·추가·삭제 ---------- */
+  saveRolePreset(key){
+    if (!guard('admin')) return;
+    const k = String(key || '');
+    const list = rolePresets();
+    const p = presetByKey(k);
+    if (!p) return;
+    const labelEl = document.querySelector('[data-preset-label="' + k + '"]');
+    const label = labelEl ? String(labelEl.value || '').trim().slice(0, 20) : p.label;
+    if (!label) { toast('직위 이름을 입력하세요'); return; }
+    if (list.some(x => x.key !== k && x.label === label)) { toast('같은 이름의 직위가 이미 있습니다'); return; }
+    const oldLabel = p.label, oldDef = defaultPresetByKey(p.key) ? defaultPresetByKey(p.key).label : '';
+    p.label = label;
+    if (k !== 'admin' && p.permissionRole !== 'pending') {
+      const permEl = document.querySelector('[data-preset-perm="' + k + '"]');
+      const auditEl = document.querySelector('[data-preset-audit="' + k + '"]');
+      const maskEl = document.querySelector('[data-preset-mask="' + k + '"]');
+      if (permEl && (permEl.value === 'editor' || permEl.value === 'viewer')) p.permissionRole = permEl.value;
+      if (auditEl) p.canAudit = !!auditEl.checked;
+      if (maskEl) p.maskSensitive = !!maskEl.checked;
+    }
+    // 회장(admin)은 표시 이름만 바꿀 수 있고 관리자 권한·초대 불가 보호는 그대로
+    if (k === 'admin') { p.permissionRole = 'editor'; p.canAudit = true; p.maskSensitive = false; p.builtin = true; }
+    const c = collabState();
+    (c.members || []).forEach(m => { if (memberRoleKey(m) === k) { m.roleLabel = label; if (!m.roleName || m.roleName === oldLabel || m.roleName === oldDef) m.roleName = label; } });
+    logAudit('직위 수정', oldLabel + ' → ' + label + ' (' + roleInvitePermText(p) + ')');
+    save();
+    syncRolePresetsToRemote();
+    if (collabActive() && collabRt.db && collabRt.sdk && c.status === 'online') {
+      (c.members || []).forEach(m => { if (memberRoleKey(m) === k) { try { collabRt.sdk.setDoc(collabRt.sdk.doc(collabRt.db, orgDocPath(c.orgId), 'members', m.uid), { roleLabel: m.roleLabel, roleName: m.roleName }, { merge: true }).catch(() => {}); } catch (e) {} } });
+    }
+    render();
+    toast('직위 [' + label + ']를 저장했습니다 — 초대·역할 관리·미리보기에 바로 반영됩니다');
+  },
+  addRolePreset(){
+    if (!guard('admin')) return;
+    const el = $('newRolePresetLabel');
+    const label = el ? String(el.value || '').trim().slice(0, 20) : '';
+    if (!label) { setRoleNote('rolePresetAddMsg', '직위 이름을 입력하세요 (예: 홍보부장)', true); toast('직위 이름을 입력하세요'); return; }
+    const list = rolePresets();
+    if (list.some(x => x.label === label)) { setRoleNote('rolePresetAddMsg', '같은 이름의 직위가 이미 있습니다', true); toast('같은 이름의 직위가 이미 있습니다'); return; }
+    const kind = $('newRolePresetPerm') ? $('newRolePresetPerm').value : 'viewer';
+    let seq = 0, key = '';
+    do { seq++; key = 'r_' + (Date.now().toString(36) + seq + Math.random().toString(36).slice(2, 4)).slice(-12); } while (presetByKey(key));
+    const preset = { key: key, label: label, permissionRole: kind === 'editor' ? 'editor' : 'viewer', canAudit: kind === 'viewer_audit', maskSensitive: kind === 'viewer_mask', builtin: false };
+    const idx = list.findIndex(x => x.key === 'pending');
+    if (idx >= 0) list.splice(idx, 0, preset); else list.push(preset);
+    logAudit('직위 추가', label + ' (' + roleInvitePermText(preset) + ')');
+    save(); syncRolePresetsToRemote(); render();
+    toast('새 직위 [' + label + ']를 추가했습니다 — 초대·역할 관리·미리보기에 바로 반영됩니다');
+  },
+  askDeleteRolePreset(key){
+    if (!guard('admin')) return;
+    const k = String(key || '');
+    if (k === 'admin') { toast('회장(관리자) 직위는 삭제할 수 없습니다'); return; }
+    const p = presetByKey(k);
+    if (!p) return;
+    const c = collabState();
+    const members = (c.members || []).filter(m => memberRoleKey(m) === k);
+    const invites = (c.invites || []).filter(i => i && i.active !== false && i.presetKey === k);
+    const btn = document.querySelector('[data-preset-del="' + k + '"]');
+    const msgEl = document.querySelector('[data-preset-msg="' + k + '"]');
+    if ((members.length || invites.length) && btn && btn.dataset.confirm !== '1') {
+      btn.dataset.confirm = '1'; btn.textContent = '삭제 확인';
+      if (msgEl) { msgEl.textContent = '⚠ 이 직위로 연결된 팀원 ' + members.length + '명 · 활성 초대 ' + invites.length + '건이 있어요. 삭제하면 해당 팀원은 권한 등급 기본값으로 유지되고 초대 링크는 사용할 수 없게 됩니다. 한 번 더 [삭제 확인]을 누르세요.'; msgEl.classList.add('warn'); }
+      return;
+    }
+    this.deleteRolePreset(k);
+  },
+  deleteRolePreset(key){
+    if (!guard('admin')) return;
+    const k = String(key || '');
+    if (k === 'admin') { toast('회장(관리자) 직위는 삭제할 수 없습니다'); return; }
+    const list = rolePresets();
+    const p = presetByKey(k);
+    if (!p) return;
+    const c = collabState();
+    // 이 직위로 만든 활성 초대는 서버에서도 비활성화
+    const dead = (c.invites || []).filter(i => i.presetKey === k);
+    if (dead.length && inviteStoreReady()) { dead.forEach(i => { try { inviteStore().update(c.orgId, i.code, { active: false, cancelledAt: nowStamp(), cancelledBy: c.uid || '' }).catch(() => {}); } catch (e) {} }); }
+    st.settings.rolePresets = list.filter(x => x.key !== k);
+    if (c.sim && presetKeyForRole(c.sim) === k) c.sim = '';
+    if (ui.inviteRoleKey === k) ui.inviteRoleKey = 'pending';
+    if (Array.isArray(c.invites)) c.invites = c.invites.filter(i => i.presetKey !== k);
+    logAudit('직위 삭제', p.label + ' (' + k + ')');
+    save(); syncRolePresetsToRemote(); render();
+    toast('직위 [' + p.label + ']를 삭제했습니다');
   }
 };
 
@@ -4085,7 +4687,20 @@ window.Council = {
     perm: function(what){ return perm(what); },
     simulate: function(role){ return App.collabSimulate(role); },
     setStatus: function(status, msg){ const c = collabState(); c.status = status; c.statusMsg = msg || ''; save({remote: true}); render(); },
-    compressPhotoDataUrl: function(img){ return compressPhotoDataUrl(img); }
+    compressPhotoDataUrl: function(img){ return compressPhotoDataUrl(img); },
+    /* v1.2.4 직위 프리셋 · 직위 지정 초대 */
+    get rolePresets(){ return deepClone(rolePresets()); },
+    presetByKey: function(key){ return presetByKey(key); },
+    resolvePreset: function(role, presetKey){ return resolvePreset(role, presetKey); },
+    roleMeta: function(r){ return roleMeta(r); },
+    presetKeyForRole: presetKeyForRole,
+    adminLabel: function(){ return adminLabel(); },
+    inviteHintLabel: inviteHintLabel,
+    inviteMemberPayload: inviteMemberPayload,
+    validInviteDoc: validInviteDoc,
+    roleInviteLinkFor: roleInviteLinkFor,
+    setInviteStore: function(store){ inviteStoreOverride = store || null; },
+    loadInvites: function(){ return loadInvites(); }
   },
   /* v1.2.3 최신 버전 새로고침 · 새 버전 감지 */
   refresh: {
@@ -4106,6 +4721,9 @@ function applyInviteFromLocation(){
   try { q = new URLSearchParams(location.search); } catch (e) { return null; }
   const joinRaw = q.get('join');
   const code = String(q.get('code') || '').trim();
+  const roleParam = String(q.get('role') || '').trim().slice(0, 40);
+  const rlParam = String(q.get('rl') || '').trim().slice(0, 30);
+  const hintLabel = inviteHintLabel(roleParam, rlParam);
   const hashStr = String(location.hash || '');
   const hasCfg = /(?:^#|&)cfg=/.test(hashStr);
   if (!joinRaw && !hasCfg) return null;
@@ -4120,6 +4738,7 @@ function applyInviteFromLocation(){
     }
     c.joinFromLink = join; c.orgId = join;
     if (code) c.enteredInvite = code;
+    c.invitePresetKey = roleParam; c.inviteRoleLabel = hintLabel;
     ui.openFolds.add('collab'); save({remote: true}); if (st.onboarded) ui.tab = 'settings';
     return {mode: 'join', orgId: join};
   }
@@ -4158,11 +4777,16 @@ function applyInviteFromLocation(){
   }
   // 정상 초대 링크: firebaseConfig·팀 ID·초대 코드 자동 저장 + Firebase 자동 연결
   c.config = cfg; c.orgId = join; c.orgName = ''; c.enteredInvite = code || '';
+  c.invitePresetKey = roleParam; c.inviteRoleLabel = hintLabel;
   c.configured = true; c.status = 'connecting'; c.statusMsg = 'Firebase 연결 중…';
   c.sim = ''; c.cloudEmpty = false; c.joinFromLink = join; c.inviteCode = '';
   if (!st.onboarded) st.onboarded = true; // 새 기기도 링크만 누르면 바로 로그인 화면으로
   ui.tab = 'settings'; ui.openFolds.add('collab');
-  setInviteNotice('ok', '🎉 팀 초대 링크가 자동 적용됐어요! 이메일·비밀번호만 입력하고 [처음이면 계정 만들기]를 눌러 주세요.');
+  if (roleParam && hintLabel) {
+    setInviteNotice('ok', '🎉 [' + esc(hintLabel) + '] 직위로 초대받으셨어요! 이메일·비밀번호만 입력하면 바로 업무를 시작할 수 있어요.');
+  } else {
+    setInviteNotice('ok', '🎉 팀 초대 링크가 자동 적용됐어요! 이메일·비밀번호만 입력하고 [처음이면 계정 만들기]를 눌러 주세요.');
+  }
   save({remote: true});
   cleanInviteUrlAll();
   return {mode: 'auto', orgId: join, code: code, config: cfg};

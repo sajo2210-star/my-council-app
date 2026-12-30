@@ -7,7 +7,7 @@
   --green:#15803D; --green-bg:#DCFCE7; --amber:#B45309; --amber-bg:#FEF3C7;
   --red:#B91C1C; --red-bg:#FEE2E2; --gray-bg:#F3F4F6; --blue-bg:#DBEAFE;
   --radius:14px; --shadow:0 1px 2px rgba(15,23,42,.06),0 4px 14px rgba(15,23,42,.05);
-  --top-h:88px; --tabs-h:66px;
+  --top-h:88px; --tabs-h:70px;
 }
 html[data-theme="dark"]{
   color-scheme:dark;
@@ -178,19 +178,26 @@ details.fold .body{padding:0 12px 12px;border-top:1px solid var(--line);padding-
 .seg button{border:0;background:none;border-radius:8px;padding:4px 10px;font-size:12px;font-weight:700;color:var(--muted)}
 .seg button.on{background:var(--card);color:var(--accent-text);box-shadow:var(--shadow)}
 
-/* 하단 탭 */
-.tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;display:flex;align-items:stretch;gap:4px;background:color-mix(in srgb,var(--bg) 94%,transparent);
-  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid var(--line);
-  padding:0 6px env(safe-area-inset-bottom);height:calc(var(--tabs-h) + env(safe-area-inset-bottom))}
-.tabs button{flex:1;min-width:0;border:0;background:none;font-size:13px;font-weight:700;color:var(--muted);position:relative}
-.tabs button.on{color:var(--accent-text)}
-.tabs button.on:after{content:"";position:absolute;left:50%;transform:translateX(-50%);bottom:6px;width:18px;height:3px;border-radius:3px;background:var(--accent)}
-.tabs .ver{position:absolute;right:8px;top:3px;font-size:10px;color:var(--muted);pointer-events:none}
-/* ===== v1.2.3 하단 탭바 시인성·터치 영역 확대 — 15px 굵게 · 터치 높이 56px 이상 · 활성 탭 필+하단 바 ===== */
-.tabs button{display:flex;align-items:center;justify-content:center;margin:4px 0;min-height:56px;font-size:15px;font-weight:700;letter-spacing:-.01em;line-height:1.2;white-space:nowrap;border-radius:13px;transition:background .15s,color .15s}
-.tabs button.on{font-weight:800;background:var(--accent-weak);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 40%,transparent)}
-.tabs button.on:after{content:"";position:absolute;left:50%;transform:translateX(-50%);bottom:5px;width:30px;height:4px;border-radius:4px;background:var(--accent)}
-.tabs .ver{top:3px;right:7px;font-size:10px;font-weight:700;opacity:.85}
+/* 하단 탭 — v1.2.4 리디자인: SVG 라인 아이콘 + 라벨 2단 · 반투명 블러 바 · 활성 알약(테두리 사각·하단 막대·버전 글자 없음) */
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;display:flex;align-items:stretch;gap:6px;
+  background:color-mix(in srgb,var(--bg) 78%,transparent);
+  backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4);
+  border-top:1px solid color-mix(in srgb,var(--line) 70%,transparent);
+  padding:6px 10px calc(6px + env(safe-area-inset-bottom));height:calc(var(--tabs-h) + env(safe-area-inset-bottom))}
+html[data-theme="dark"] .tabs{background:color-mix(in srgb,#0B1220 72%,transparent);border-top-color:color-mix(in srgb,#334155 65%,transparent)}
+.tabs button{flex:1;min-width:0;margin:0;border:0;background:transparent;color:var(--muted);position:relative;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  min-height:56px;padding:6px 4px;border-radius:14px;font-size:12.5px;font-weight:600;letter-spacing:-.01em;line-height:1.15;white-space:nowrap;
+  transition:background .16s ease,color .16s ease,transform .12s ease}
+.tabs button .tab-ico{width:22px;height:22px;display:block;flex:none;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;transition:stroke-width .16s ease,transform .16s ease}
+.tabs button .tab-label{display:block;font-size:12.5px;font-weight:600;line-height:1}
+.tabs button:active{transform:scale(.97)}
+.tabs button.on{color:var(--accent-text);background:color-mix(in srgb,var(--accent) 15%,transparent);font-weight:800;
+  box-shadow:0 1px 3px color-mix(in srgb,var(--accent) 14%,transparent)}
+.tabs button.on .tab-ico{stroke-width:2;transform:translateY(-.5px)}
+.tabs button.on .tab-label{font-weight:800}
+.tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+html[data-theme="dark"] .tabs button.on{color:#BFDBFE;background:color-mix(in srgb,#60A5FA 20%,transparent);box-shadow:none}
 
 /* 오버레이/모달 */
 .overlay{position:fixed;inset:0;z-index:60;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px}
@@ -360,3 +367,22 @@ body{display:flex;flex-direction:column;min-height:100vh}
   .a4-sheet{width:210mm;height:296mm;min-height:0;margin:0;padding:12mm;box-shadow:none;page-break-after:always}
 }
 
+
+/* ===== v1.2.4 직위 지정 초대 · 직위(역할) 프리셋 관리 ===== */
+.collab-guide > summary{list-style:none;cursor:pointer}
+.collab-guide > summary::-webkit-details-marker{display:none}
+.collab-guide > summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+.collab-guide[open] > summary{margin-bottom:6px}
+.collab-guide-rules{align-items:center;gap:6px}
+.role-invite-box{border:1px dashed var(--line);border-radius:12px;padding:8px 10px;margin-top:8px}
+.role-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.role-chip{min-height:34px}
+.invite-item{border-top:1px dashed var(--line);padding-top:6px;margin-top:6px}
+.role-preset-row{border-top:1px dashed var(--line);padding:4px 0 2px}
+.role-preset-row select{font-size:12px}
+.preset-perm-row{align-items:center;gap:10px;margin-top:4px}
+.preset-toggle{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
+.preset-toggle input{width:auto;min-width:0}
+.preset-del-msg.warn{color:var(--amber);font-weight:700;margin-top:2px}
+#rolePresetAdd select{font-size:12px;max-width:150px}
+#rolePresetAdd input,#rolePresetAdd select{min-height:34px}

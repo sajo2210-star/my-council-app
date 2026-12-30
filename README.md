@@ -1,9 +1,10 @@
-# 학생회 자동화 v1.2.3 — 정적 PWA (학생회 사업·예산·감사 관리 + Firebase 팀 공유)
+# 학생회 자동화 v1.2.4 — 정적 PWA (학생회 사업·예산·감사 관리 + Firebase 팀 공유)
 
 > 정본 근거: `work/student_council_ocr/student_council_automation_blueprint.md`, `work/student_council_ocr/student_council_rules_and_forms.md`
 > 미라클(`@choiuyeong340`)과 의논한 실무 포인트(실수 3가지·아이디어 5가지·2026 사업 3건 역검증)를 규정·K-YOULIFE 필드와 합쳐 넣었다.
 
 **유지비 0원 · 서버 없음 · 로컬 저장(localStorage) 기본 · 규칙팩 JSON 분리 · 오프라인 동작**
+**v1.2.4 추가: 직위 지정 초대 → 자동 부여(`organizations/{orgId}/invites/{code}` + Firestore 규칙 서버 강제 · `admin` 직위 초대 절대 불가) · 범용 커스텀 직위(Role Preset) 추가·이름 수정·삭제(`settings.rolePresets` → `organizations/{orgId}.rolePresets` 동기화 · 회장은 이름만 수정 가능·권한/삭제 보호) · `③ 팀원 초대` 직위 칩(총무부장/부회장/교수님/대의원/승인대기(기본)) + `📋 [직위] 초대 링크 생성·복사`(`?join=&code=&role=<presetKey>#cfg=` · 이름 바꾼 커스텀 직위는 `&rl=<직위명>` UI 힌트) + 활성 초대 목록·취소(비활성화) · 초대 링크 진입 배너 `🎉 [총무부장] 직위로 초대받으셨어요! 이메일·비밀번호만 입력하면 바로 업무를 시작할 수 있어요.` · 3단계 Firebase 가이드 기본 접힘(`<details id="collabGuide">`, `▶ 새 팀을 처음 만드는 회장님만 펼쳐 보세요 (무료 Spark 요금제)`) · 하단 탭바 리디자인(SVG 라인 아이콘 + 라벨 2단 · 반투명 블러 바 · 활성 알약 · 탭바 버전 글씨 제거 — 버전은 푸터·④ 설정에 표시)**
 **v1.2.3 추가: 1탭 최신 버전 새로고침(헤더 `🔄` · ④ 설정 상단 `🔄 최신 버전으로 새로고침`) + 새 버전 자동 감지 배너(`visibilitychange`·SW `updatefound` → `🆕 새 버전이 있어요! [업데이트]`) + 하단 탭바 확대(15px·굵기 700·터치 높이 56px 이상·활성 탭 필+하단 바·탭바 66px) + 카피라이트 푸터(`© 2026 최우영 · 경남대학교 로컬크리에이터학과 학생자치회 · MIT License (오픈소스, 누구나 자유롭게 사용)`) · 새로고침은 `my-council-app-*` 캐시만 삭제하고 `localStorage`(행사·장부·`firebaseConfig`·테마)는 절대 건드리지 않음 · 오프라인은 캐시 유지+친절 토스트**
 **v1.2.2 수정: 다크모드 자동완성(`-webkit-autofill`) 글자 가독성 — iOS Safari·카톡 인앱에서 이메일·비밀번호 칸이 흰 배경 + 연회색 글자로 보이던 문제 해결 (`input[type=email]`·`input[type=password]` 테마 스타일 포함 · 다크: `var(--bg-input)` inset + `#f8fafc !important` + `color-scheme:dark`, 라이트: `#0f172a !important` + `color-scheme:light` · 플레이스홀더 `--placeholder` WCAG 대비) · `③ 팀원 초대` 링크 칸을 모바일에서도 한 줄 초슬림(48px · 가로 스크롤)으로 정리하고 [📋 초대 링크 복사]를 primary 버튼으로 바로 아래 배치 (복사되는 URL은 `?join=…&code=…#cfg=…` 원본 전체 그대로)**
 **v1.2.1 추가: 원클릭 자동 연결 초대 링크 — `?join=<orgId>&code=<inviteCode>#cfg=<base64url(JSON)>` (현재 기기의 firebaseConfig 7개 키를 URL 해시로만 전달 · 서버/Referrer 로그에 남지 않음 · 저장소 키 하드코딩 0 · 링크 한 번 누르면 설정·팀 ID·초대 코드가 자동 입력되고 Firebase 자동 연결 → 로그인 폼 바로 열림 · 잘못된 링크도 크래시 0 친절 안내 · 이미 로그인된 경우 계정 안내)**
@@ -44,14 +45,38 @@ work/my-council-app/
                              손상 링크 크래시 0·이미 로그인 안전 처리·390/1280 넘침 0·콘솔/페이지 오류 0)
   verify_v122_autofill.py    v1.2.2 자동완성 가독성·초대 링크 슬림 검증 (36개 항목: 다크/라이트 입력칸·
                              플레이스홀더·autofill CSS 규칙·WCAG 대비·390px 링크 칸 48px·전체 링크 복사·넘침 0·오류 0)
-  verify_v123_refresh.py     v1.2.3 새로고침·자동 업데이트·탭바 확대·카피라이트 푸터 검증 (50개 항목: 헤더 🔄·
+  verify_v124_role_invite.py v1.2.4 직위 지정 초대·자동 부여·커스텀 직위·가이드 접힘 검증 (53개 항목: ③ 직위 칩·
+                             admin 불가·[직위] 초대 링크 생성·invites 문서·취소·초대 배너·홍보부장 추가·총무부장→재무국장·
+                             회장→학생회장·삭제 2단계·validInviteDoc/inviteMemberPayload·firestore.rules·넘침 0·오류 0)
+  verify_v123_refresh.py     v1.2.3 새로고침·자동 업데이트·탭바(리디자인 반영)·카피라이트 푸터 검증 (50개 항목: 헤더 🔄·
                              ④ 설정 새로고침 카드·온라인 캐시 정리+localStorage 100% 보존+리로드·오프라인 미삭제 토스트·
                              새 버전 자동 감지 배너·탭 15px/56px/활성 강조·푸터 문구/인쇄 숨김·넘침 0·오류 0)
   LICENSE                    MIT License (© 2026 최우영)
   .nojekyll                  GitHub Pages 그대로 서빙용
 ```
 
-## 1.0 v1.2.3 새 기능 — 1탭 새로고침·새 버전 자동 감지·탭바 확대·카피라이트 푸터
+## 1.0 v1.2.4 새 기능 — 직위 지정 초대·자동 부여 · 범용 커스텀 직위 · 3단계 가이드 기본 접힘 · 하단 탭바 리디자인
+
+- **왜**(우영님): “회장이 직위를 지정해서 초청하면 자동으로 직위를 부여받고 업무를 시작하는게 맞는거 같은데?” · “받은 사람이 일일이 설정을 새로 해야 하는거네?” · “직위를 수정할수도 추가할수도 있도록 해줘” · “회장은 관리자, 직위 수정이 가능해야해” · “아래의 버튼을 좀더 세련되게 다듬어줘”.
+- **직위 지정 초대(`organizations/{orgId}/invites/{code}`)**: `{ code, role: 'editor'|'viewer'|'pending', roleLabel, presetKey, canAudit, maskSensitive, createdBy, createdAt, active: true }`
+  - `③ 팀원 초대`(회장/관리자 전용)의 직위 칩 = `💰 총무부장` · `🤝 부회장` · `🎓 교수님` · `🔍 대의원` · `⏳ 승인대기(기본)` — **회장(`admin`) 직위는 칩 없음·생성 불가**. `📋 [직위] 초대 링크 생성·복사` → 랜덤 6자리 코드로 초대 문서 저장 + 링크 복사. 활성 초대 목록(배지·코드·시각·링크 칸) + `📋 링크 복사` + `취소(비활성화)`(`active:false`).
+  - 링크 형식: `?join=<orgId>&code=<code>&role=<presetKey>#cfg=<base64url>` (기본 이름 직위는 그대로, 이름을 바꿨거나 커스텀 직위면 `&rl=<직위명>` UI 힌트 추가 — **안내용일 뿐 권한은 서버 문서 기준**).
+  - 초대 링크 진입 배너: `🎉 [총무부장] 직위로 초대받으셨어요! 이메일·비밀번호만 입력하면 바로 업무를 시작할 수 있어요.` (role 없는 기존 v1.2.1 링크는 예전 문구 그대로).
+  - 로그인/가입 성공 시 `invites/{code}`를 읽어 `active==true && role!=admin && role∈{editor,viewer,pending}` 이면 `members/{uid}`에 `role·roleLabel·roleName·presetKey·canAudit·maskSensitive·inviteCode·joinedVia:'invite'`로 **즉시 부여 → 승인 대기 없이 업무 시작**. 취소·만료된 초대는 `⚠️ 이 초대 링크는 취소되었거나 만료되어 사용할 수 없어요` 안내 후 중단.
+  - 로컬 전용(미연결) 모드에서는 칩·버튼만 보이고 `로컬 전용 모드예요 — firebaseConfig 연결 후 초대 링크를 만들 수 있어요` 안내(+토스트), 초대는 만들어지지 않음.
+- **`firebase/firestore.rules` v1.2.4** (앱 내장 규칙 복사 텍스트와 100% 동일):
+  - `match /invites/{code}` — `allow get: if signedIn();`(단건만) · `allow list: if isAdmin(orgId);`(무단 스캔 방지) · create/update/delete = `isAdmin` + 문서 검증(`role in ['editor','viewer','pending']`, `role != 'admin'`, `presetKey != 'admin'/'president'`, `roleLabel` 1~30자, `code == 문서 ID`, `active == true`).
+  - `match /members/{uid}` `create` — 기존 설립자/pending 조건 + **직위 초대 조건**: `validInvite(orgId, inviteCode)`(문서 존재 · `active == true` · `role != 'admin'`) 이고 `request.resource.data.role == invite.role`, `presetKey·roleLabel·canAudit·maskSensitive`·`inviteCode`가 초대 문서와 정확히 같을 때만 생성 허용 → URL `?role=` 조작으로 권한 상승 불가. `update`는 여전히 `isAdmin`만.
+  - `canAudit` — 기존 회장·총무부장·대의원 + 직위 프리셋의 `canAudit` 기록으로 판정.
+- **범용 커스텀 직위(`settings.rolePresets`)**: 기본 6개 `admin(회장)·editor(총무부장)·vice_president(부회장)·viewer(교수님)·delegate(대의원)·pending(승인대기)` / 항목 `{ key, label, permissionRole: 'editor'|'viewer'|'pending', canAudit, maskSensitive, builtin }`.
+  - `④ 설정 → 팀 공유 → 🪪 직위 관리`: 이름 수정 · 권한 유형(편집 가능/열람·의견) · 감사·자동 마스킹 토글 · `＋ 새 직위 추가`(편집 가능 / 열람·의견 / 열람·의견·감사 / 열람·의견·자동 마스킹) · `삭제`(연결된 팀원·활성 초대가 있으면 안내 후 2단계 `삭제 확인`, 그 직위의 초대는 `active:false`).
+  - **회장(`admin`)**: 표시 이름 수정 가능(예: 회장 → 학생회장) · 관리자 권한 고정(강등 불가) · 삭제 버튼 없음(API 호출도 차단).
+  - 수정·추가한 직위는 `③ 팀원 초대` 칩·`⑤ 팀원 역할 관리` 드롭다운·`역할 미리보기` 버튼·초대 배너·안내문에 즉시 반영. 팀 연결 시 `organizations/{orgId}.rolePresets`로 동기화되어 팀원 기기에도 내려옴.
+- **3단계 Firebase 가이드 기본 접힘**: `<details class="collab-guide" id="collabGuide">` · `<summary>▶ 새 팀을 처음 만드는 회장님만 펼쳐 보세요 (무료 Spark 요금제)</summary>` · 기본 닫힘. `Firestore/Storage 규칙 복사` 버튼은 접힘과 무관하게 항상 보임.
+- **하단 탭바 리디자인**: `①②③④` 원숫자 → 인라인 SVG 라인 아이콘(22px · stroke 1.9 · 캘린더/체크리스트/방패 체크/슬라이더) + 라벨(`행사·할 일·감사·설정`) 세로 2단 · 반투명 블러 바(`backdrop-filter: blur(14px) saturate(1.4)`) · 활성 탭만 은은한 둥근 알약(`border-radius:14px`) + 강조색 · 인셋 네모 테두리·하단 막대 제거 · **탭바 오른쪽 위 버전 글씨 제거**(버전은 푸터 `#footerVersion`/`#version`·④ 설정 카드) · 터치 높이 57px(≥56) · 390px 4탭 좌우 대칭·넘침 0.
+- **검증**: `verify_v124_role_invite.py` 53/53 PASS · 회귀 115/101/188/53/36/50 PASS · 실서버 스모크 PASS.
+
+## 1.0b v1.2.3 새 기능 — 1탭 새로고침·새 버전 자동 감지·탭바 확대·카피라이트 푸터
 
 - **왜**: 아이폰 홈 화면 PWA가 이전 버전을 붙잡고 있어서 재부팅까지 해야 새 버전으로 바뀌던 문제(우영님: "새로고침 버튼을 넣어야겠어..폰을 재부팅했어.").
 - **헤더 `🔄` 버튼**(`.top-sub` 맨 오른쪽 · 테마 버튼 옆 · `aria-label="새로고침 · 최신 버전 확인"`) + **④ 설정 상단 카드 [🔄 최신 버전으로 새로고침]**(`#btnSettingsRefresh` · primary 전체 폭 · 버전 배지).
@@ -231,6 +256,10 @@ cd work && ./pw my-council-app/verify_v122_autofill.py
 # v1.2.3 검증 (헤더 🔄·④ 설정 새로고침 카드·온라인 캐시 정리+localStorage 100% 보존+리로드·오프라인 미삭제 토스트·
 # 새 버전 자동 감지 배너(임시 복사본에 새 sw.js 배포)·탭바 15px/56px/활성 강조·카피라이트 푸터·넘침 0·오류 0)
 cd work && ./pw my-council-app/verify_v123_refresh.py
+
+# v1.2.4 검증 (직위 지정 초대·자동 부여·커스텀 직위 추가/수정/삭제·3단계 가이드 기본 접힘·새 하단 탭바·
+# firestore.rules invites/멤버 생성 규칙·390/1280 넘침 0·콘솔/페이지 오류 0)
+cd work && ./pw my-council-app/verify_v124_role_invite.py
 ```
 
 검증 산출물 (workspace `tool-results/`):
@@ -250,6 +279,10 @@ cd work && ./pw my-council-app/verify_v123_refresh.py
 - `pwa_council_v123_update_banner_390_dark.png` — 새 버전 자동 감지 배너 `🆕 새 버전이 있어요! [업데이트]`
 - `pwa_council_v123_refresh_results.json` (v1.2.3 항목 50개 PASS/FAIL)
 - `pwa_council_v123_live_390_dark.png` · `pwa_council_v123_live_results.json` (v1.2.3 실서버 스모크)
+- `pwa_council_v124_role_invite_390_dark.png` — v1.2.4 390px 다크: `[총무부장] 직위로 초대받으셨어요!` 배너 + 로그인 폼 + 새 탭바
+- `pwa_council_v124_setup_collapsed_390_dark.png` — v1.2.4 390px 다크: 기본 접힌 3단계 가이드(`▶ 새 팀을 처음 만드는 회장님만 펼쳐 보세요`) + 새 탭바
+- `pwa_council_v124_role_invite_results.json` (v1.2.4 항목 53개 PASS/FAIL)
+- `pwa_council_v124_live_390_dark.png` · `pwa_council_v124_live_results.json` (v1.2.4 실서버 스모크)
 
 ## 7. 데이터·개인정보
 
