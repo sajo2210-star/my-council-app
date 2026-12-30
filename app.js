@@ -1,5 +1,8 @@
 /* =====================================================================
-   학생회 자동화 v1.2.2 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   학생회 자동화 v1.2.3 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   v1.2.3: 1탭 최신 버전 새로고침(🔄 헤더·④ 설정) + 새 버전 자동 감지 배너(visibilitychange · SW updatefound)
+           + 하단 탭바 시인성·터치 영역 확대(15px · 56px 이상 · 활성 탭 필+하단 바) + 카피라이트 푸터
+           ※ 새로고침은 my-council-app-* 캐시만 삭제 · localStorage(행사·장부·firebaseConfig·테마)는 절대 건드리지 않음 · 오프라인은 캐시 유지
    v1.2.2: 다크모드 자동완성(-webkit-autofill) 글자 가독성 수정 + 이메일·비밀번호 입력칸 테마 스타일 + 모바일 초대 링크 슬림 정리
    v1.2.1: 원클릭 자동 연결 초대 링크 — ?join=<orgId>&code=<inviteCode>#cfg=<base64url(JSON)>
            (현재 기기의 firebaseConfig 를 URL 해시 #cfg= 로만 전달 · 서버/Referrer 로그에 남지 않음
@@ -14,7 +17,8 @@
 (function () {
 'use strict';
 
-const APP_VERSION = 'v1.2.2';
+const APP_VERSION = 'v1.2.3';
+const APP_CACHE_PREFIX = 'my-council-app-';
 const STORAGE_KEY = 'council_app_v1_state';
 const APP_BASE_URL = 'https://sajo2210-star.github.io/my-council-app/';
 const FIREBASE_SDK_VERSION = '11.6.0';
@@ -2140,6 +2144,7 @@ function viewSettings(){
   const orgMasked = effectiveMask() ? maskState(st).org : st.org;
   const editRo = canEdit() ? '' : ' disabled';
   let html = '';
+  html += updateCardHTML();
   html += inviteNoticeHTML();
   html += collabFoldHTML();
   html += '<details class="fold" id="foldRule"><summary>🧩 규칙팩 (범용 · JSON)</summary><div class="body">' +
@@ -2235,6 +2240,17 @@ function viewSettings(){
 }
 
 /* ---------- 온보딩·모달·인쇄 ---------- */
+/* v1.2.3 ④ 설정 상단 — 최신 버전으로 새로고침 카드 */
+function updateCardHTML(){
+  return '<div class="card tight update-card" id="updateCard">' +
+    '<div class="row" style="justify-content:space-between;margin-bottom:6px">' +
+      '<span class="small"><b>🔄 앱 새로고침</b> <span class="badge blue" id="updateVersionBadge">' + APP_VERSION + '</span></span>' +
+      '<span class="tiny muted" id="updateHint">' + (swState.updateAvailable ? '🆕 새 버전이 있어요 — 아래 버튼을 눌러 주세요' : '새 버전이 나오면 자동으로 알려 드려요') + '</span>' +
+    '</div>' +
+    '<button class="btn primary block" id="btnSettingsRefresh" onclick="App.forceUpdateApp()" aria-label="최신 버전으로 새로고침 · 최신 버전 확인" title="최신 버전으로 새로고침" aria-busy="false">🔄 최신 버전으로 새로고침</button>' +
+    '<div class="tiny muted" style="margin-top:5px">행사·장부·팀 공유 설정 · 테마 등 이 기기에 저장된 자료는 그대로 두고 <b>앱 파일·캐시만</b> 새로 받아요. 오프라인일 때는 실행되지 않아요.</div>' +
+    '</div>';
+}
 function onboardingHTML(){
   return '<div class="sheet" id="onboarding">' +
     inviteNoticeHTML() +
@@ -2894,6 +2910,173 @@ function toast(msg){
   t.textContent = msg; t.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
 }
+
+/* ============================ v1.2.3 최신 버전 새로고침 · 새 버전 자동 감지 ============================ */
+const swState = { reg: null, updating: false, updateAvailable: false };
+const OFFLINE_UPDATE_MSG = '오프라인 상태라 업데이트할 수 없어요 — 인터넷에 연결된 뒤 다시 눌러 주세요';
+
+function sleep(ms){ return new Promise(r => setTimeout(r, ms)); }
+function isAppOffline(){ return typeof navigator !== 'undefined' && navigator.onLine === false; }
+
+function setUpdateBusy(busy){
+  const hb = document.getElementById('btnRefresh');
+  if (hb) {
+    hb.disabled = !!busy; hb.setAttribute('aria-busy', busy ? 'true' : 'false');
+    hb.textContent = busy ? '⏳' : '🔄';
+    hb.title = busy ? '확인 중…' : '새로고침 · 최신 버전 확인';
+  }
+  const sb = document.getElementById('btnSettingsRefresh');
+  if (sb) {
+    sb.disabled = !!busy; sb.setAttribute('aria-busy', busy ? 'true' : 'false');
+    sb.textContent = busy ? '⏳ 확인 중…' : '🔄 최신 버전으로 새로고침';
+  }
+}
+
+/* 새 버전이 감지되면 헤더에 슬림 업데이트 배너 표시 */
+function setUpdateAvailable(flag){
+  swState.updateAvailable = !!flag;
+  const chip = document.getElementById('btnUpdateChip');
+  const top = document.getElementById('top');
+  if (chip) chip.classList.toggle('hidden', !flag);
+  if (top) top.classList.toggle('has-update', !!flag);
+  const hint = document.getElementById('updateHint');
+  if (hint) hint.textContent = flag ? '🆕 새 버전이 있어요 — 아래 버튼을 눌러 주세요' : '새 버전이 나오면 자동으로 알려 드려요';
+  const badge = document.getElementById('updateVersionBadge');
+  if (badge) { badge.textContent = flag ? APP_VERSION + ' → 새 버전' : APP_VERSION; badge.className = 'badge ' + (flag ? 'green' : 'blue'); }
+}
+
+/* my-council-app-* 캐시만 삭제 (다른 앱 캐시·localStorage 는 건드리지 않는다) */
+async function clearAppCaches(){
+  if (typeof caches === 'undefined' || !caches || !caches.keys) return [];
+  const keys = await caches.keys();
+  const mine = keys.filter(k => k.indexOf(APP_CACHE_PREFIX) === 0);
+  await Promise.all(mine.map(k => caches.delete(k)));
+  return mine;
+}
+
+/* 캐시버스터 쿼리(_v)를 붙인 새로고침 URL — init 에서 history.replaceState 로 즉시 정리 */
+function buildRefreshUrl(){
+  try {
+    const u = new URL(location.href);
+    u.searchParams.set('_v', String(Date.now()));
+    return u.toString();
+  } catch (e) { return location.href; }
+}
+function cleanRefreshParam(){
+  try {
+    const u = new URL(location.href);
+    if (!u.searchParams.has('_v')) return;
+    u.searchParams.delete('_v');
+    history.replaceState(null, '', u.pathname + (u.search || '') + (u.hash || ''));
+  } catch (e) {}
+}
+
+/* 1탭 새로고침: SW 업데이트 → 대기 중 SW SKIP_WAITING → my-council-app-* 캐시 삭제 → 즉시 리로드 */
+async function forceUpdateApp(){
+  if (swState.updating) return { ok: false, reason: 'busy' };
+  if (isAppOffline()) {
+    toast(OFFLINE_UPDATE_MSG);
+    return { ok: false, reason: 'offline' };
+  }
+  swState.updating = true;
+  setUpdateBusy(true);
+  let navigated = false;
+  try {
+    await sleep(320); // '확인 중…' 진행 상태를 화면에 보여 준다
+    // 1) 네트워크 확인 — 끊겨 있으면 캐시를 지우지 않는다 (앱이 빈 화면이 되지 않게)
+    let online = !isAppOffline();
+    if (online) {
+      try {
+        const probe = await fetch('./sw.js?_probe=' + Date.now(), { cache: 'no-store' });
+        online = !!(probe && probe.ok);
+      } catch (e) { online = false; }
+    }
+    if (!online) {
+      swState.updating = false; setUpdateBusy(false);
+      toast(OFFLINE_UPDATE_MSG);
+      return { ok: false, reason: 'offline' };
+    }
+    // 2) Service Worker 업데이트 + 대기 중인 SW 가 있으면 SKIP_WAITING
+    if ('serviceWorker' in navigator) {
+      try {
+        let reg = swState.reg || await navigator.serviceWorker.getRegistration();
+        if (!reg) reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+        swState.reg = reg;
+        try { await reg.update(); } catch (e) {}
+        const pending = reg.waiting || reg.installing;
+        if (pending) {
+          await new Promise(resolve => {
+            let done = false;
+            const finish = () => { if (!done) { done = true; resolve(); } };
+            try { navigator.serviceWorker.addEventListener('controllerchange', finish, { once: true }); } catch (e) {}
+            try { pending.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {}
+            setTimeout(finish, 1200);
+          });
+        }
+      } catch (e) { console.warn('Service Worker 업데이트 확인 실패', e); }
+    }
+    // 3) my-council-app-* 캐시만 삭제 — localStorage 의 행사·장부·firebaseConfig·테마는 절대 건드리지 않는다
+    try { await clearAppCaches(); } catch (e) { console.warn('앱 캐시 정리 실패', e); }
+    // 4) 최신 리소스로 즉시 새로고침 (_v 는 init 에서 정리)
+    const url = buildRefreshUrl();
+    navigated = true;
+    location.replace(url);
+    return { ok: true, reason: 'reloading' };
+  } catch (e) {
+    console.warn('새로고침 실패', e);
+    swState.updating = false; setUpdateBusy(false);
+    toast('업데이트 확인에 실패했어요 — 잠시 뒤 다시 눌러 주세요');
+    return { ok: false, reason: 'error' };
+  } finally {
+    if (!navigated) { swState.updating = false; setUpdateBusy(false); }
+  }
+}
+
+/* 새 버전 자동 감지 — 앱이 다시 포그라운드로 올 때 + 시작 시 SW 업데이트 확인 */
+function wireSwRegistration(reg){
+  swState.reg = reg;
+  try {
+    reg.addEventListener('updatefound', () => {
+      // 첫 설치(controller 없음)는 새 버전이 아니다
+      const hadController = !!navigator.serviceWorker.controller;
+      const nw = reg.installing;
+      if (!nw || !hadController) return;
+      nw.addEventListener('statechange', () => {
+        if (nw.state === 'installed' || nw.state === 'activating' || nw.state === 'activated') setUpdateAvailable(true);
+      });
+    });
+  } catch (e) {}
+  if (reg.waiting && navigator.serviceWorker.controller) setUpdateAvailable(true);
+  else if (reg.installing && navigator.serviceWorker.controller) {
+    const nw = reg.installing;
+    nw.addEventListener('statechange', () => {
+      if (nw.state === 'installed' || nw.state === 'activating' || nw.state === 'activated') setUpdateAvailable(true);
+    });
+  }
+}
+
+async function checkForNewVersion(){
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return false;
+  if (!/^https?:/.test(location.protocol) || isAppOffline()) return false;
+  try {
+    let reg = swState.reg || await navigator.serviceWorker.getRegistration();
+    if (!reg) return false;
+    swState.reg = reg;
+    await reg.update();
+    if (reg.waiting && navigator.serviceWorker.controller) { setUpdateAvailable(true); return true; }
+    if (reg.installing && navigator.serviceWorker.controller) {
+      const nw = reg.installing;
+      nw.addEventListener('statechange', () => {
+        if (nw.state === 'installed' || nw.state === 'activating' || nw.state === 'activated') setUpdateAvailable(true);
+      });
+    } else if (reg.waiting) {
+      setUpdateAvailable(true); return true;
+    }
+    return swState.updateAvailable;
+  } catch (e) {
+    return false;
+  }
+}
 async function copyToClipboard(text){
   try { await navigator.clipboard.writeText(text); return true; }
   catch (e) {
@@ -3374,6 +3557,7 @@ const App = {
   onBankBalance(el){ if (!guard('admin')) return; st.settings.bankBalance = el.value === '' ? null : num(el.value); save(); refreshLive(); },
   toggleTheme(){ st.settings.dark = !st.settings.dark; save(); render(); },
   toggleMaskView(){ st.settings.maskView = !st.settings.maskView; save(); render(); },
+  forceUpdateApp(){ return forceUpdateApp(); },
   exportJSON(kind){
     if (!guard('admin')) return;
     const payload = kind === 'internal' ? Object.assign({}, st, {_kind: 'internal', _exportedAt: todayStr()}) : Object.assign(maskState(st), {_kind: 'share-masked', _exportedAt: todayStr()});
@@ -3902,6 +4086,16 @@ window.Council = {
     simulate: function(role){ return App.collabSimulate(role); },
     setStatus: function(status, msg){ const c = collabState(); c.status = status; c.statusMsg = msg || ''; save({remote: true}); render(); },
     compressPhotoDataUrl: function(img){ return compressPhotoDataUrl(img); }
+  },
+  /* v1.2.3 최신 버전 새로고침 · 새 버전 감지 */
+  refresh: {
+    APP_CACHE_PREFIX,
+    forceUpdateApp: function(){ return forceUpdateApp(); },
+    checkForNewVersion: function(){ return checkForNewVersion(); },
+    clearAppCaches: function(){ return clearAppCaches(); },
+    buildRefreshUrl: function(){ return buildRefreshUrl(); },
+    setUpdateAvailable: function(flag){ setUpdateAvailable(flag); },
+    get state(){ return { updating: swState.updating, updateAvailable: swState.updateAvailable, hasReg: !!swState.reg }; }
   }
 };
 
@@ -3988,6 +4182,7 @@ async function startCollabAutoConnect(){
 }
 
 function init(){
+  cleanRefreshParam();
   loadState();
   let inviteEntry = null;
   try { inviteEntry = applyInviteFromLocation(); } catch (e) { console.warn('초대 링크 처리 실패', e); }
@@ -4005,8 +4200,16 @@ function init(){
   window.addEventListener('offline', () => { if (collabActive()) { const c = collabState(); c.status = 'offline'; c.statusMsg = '오프라인 대기 — 연결되면 자동 재동기화'; save({remote: true}); if (ui.tab === 'settings') render(); } });
   window.addEventListener('online', () => { if (collabActive()) { const c = collabState(); c.status = 'online'; c.statusMsg = '실시간 동기화 중'; save({remote: true}); pushLocalChanges().catch(() => {}); if (ui.tab === 'settings') render(); } });
   if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
-    window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
+    const doReg = () => {
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+        .then(reg => { wireSwRegistration(reg); return checkForNewVersion(); })
+        .catch(() => {});
+    };
+    if (document.readyState === 'complete') doReg(); else window.addEventListener('load', doReg);
   }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkForNewVersion();
+  });
   window.__councilReady = true;
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

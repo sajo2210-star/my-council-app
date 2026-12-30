@@ -7,7 +7,7 @@
   --green:#15803D; --green-bg:#DCFCE7; --amber:#B45309; --amber-bg:#FEF3C7;
   --red:#B91C1C; --red-bg:#FEE2E2; --gray-bg:#F3F4F6; --blue-bg:#DBEAFE;
   --radius:14px; --shadow:0 1px 2px rgba(15,23,42,.06),0 4px 14px rgba(15,23,42,.05);
-  --top-h:88px; --tabs-h:58px;
+  --top-h:88px; --tabs-h:66px;
 }
 html[data-theme="dark"]{
   color-scheme:dark;
@@ -47,7 +47,7 @@ button{cursor:pointer}
 .icon-btn.theme-btn{width:auto;min-width:0;padding:0 9px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:2px;white-space:nowrap;flex-shrink:0}
 
 /* ===== 본문 ===== */
-.view{max-width:860px;margin:0 auto;padding:calc(var(--top-h) + 10px + env(safe-area-inset-top)) 12px calc(var(--tabs-h) + 26px + env(safe-area-inset-bottom))}
+.view{max-width:860px;margin:0 auto;padding:calc(var(--top-h) + 10px + env(safe-area-inset-top)) 12px 14px}
 h2.sec{font-size:14px;margin:16px 4px 6px;color:var(--muted);font-weight:700}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:12px;margin-bottom:10px}
 .card.tight{padding:8px 12px}
@@ -179,13 +179,18 @@ details.fold .body{padding:0 12px 12px;border-top:1px solid var(--line);padding-
 .seg button.on{background:var(--card);color:var(--accent-text);box-shadow:var(--shadow)}
 
 /* 하단 탭 */
-.tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;display:flex;background:color-mix(in srgb,var(--bg) 94%,transparent);
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;display:flex;align-items:stretch;gap:4px;background:color-mix(in srgb,var(--bg) 94%,transparent);
   backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid var(--line);
-  padding-bottom:env(safe-area-inset-bottom);height:calc(var(--tabs-h) + env(safe-area-inset-bottom))}
-.tabs button{flex:1;border:0;background:none;font-size:13px;font-weight:700;color:var(--muted);position:relative}
+  padding:0 6px env(safe-area-inset-bottom);height:calc(var(--tabs-h) + env(safe-area-inset-bottom))}
+.tabs button{flex:1;min-width:0;border:0;background:none;font-size:13px;font-weight:700;color:var(--muted);position:relative}
 .tabs button.on{color:var(--accent-text)}
 .tabs button.on:after{content:"";position:absolute;left:50%;transform:translateX(-50%);bottom:6px;width:18px;height:3px;border-radius:3px;background:var(--accent)}
 .tabs .ver{position:absolute;right:8px;top:3px;font-size:10px;color:var(--muted);pointer-events:none}
+/* ===== v1.2.3 하단 탭바 시인성·터치 영역 확대 — 15px 굵게 · 터치 높이 56px 이상 · 활성 탭 필+하단 바 ===== */
+.tabs button{display:flex;align-items:center;justify-content:center;margin:4px 0;min-height:56px;font-size:15px;font-weight:700;letter-spacing:-.01em;line-height:1.2;white-space:nowrap;border-radius:13px;transition:background .15s,color .15s}
+.tabs button.on{font-weight:800;background:var(--accent-weak);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 40%,transparent)}
+.tabs button.on:after{content:"";position:absolute;left:50%;transform:translateX(-50%);bottom:5px;width:30px;height:4px;border-radius:4px;background:var(--accent)}
+.tabs .ver{top:3px;right:7px;font-size:10px;font-weight:700;opacity:.85}
 
 /* 오버레이/모달 */
 .overlay{position:fixed;inset:0;z-index:60;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px}
@@ -328,6 +333,24 @@ input:disabled,select:disabled,textarea:disabled{opacity:.62;cursor:not-allowed}
   .alloc-row{grid-template-columns:minmax(76px,1.4fr) 52px 50px minmax(64px,1fr) minmax(64px,1fr);gap:3px;font-size:11px}
   .alloc-head{font-size:10px}
 }
+
+/* ===== v1.2.3 상단 🔄 새로고침 버튼 · 새 버전 업데이트 배너 ===== */
+.icon-btn.refresh-btn{width:32px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0}
+.icon-btn.refresh-btn:disabled{opacity:.65;cursor:wait}
+.update-banner{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;max-width:860px;margin:6px auto 0;
+  border:0;border-radius:999px;padding:4px 10px;font-size:11px;font-weight:800;line-height:1.35;white-space:nowrap;cursor:pointer;
+  background:var(--green-bg);color:var(--green);box-shadow:var(--shadow)}
+.update-banner .update-cta{background:var(--accent);color:#fff;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800}
+.update-banner.hidden{display:none}
+.top.has-update + .view{padding-top:calc(var(--top-h) + 40px + env(safe-area-inset-top))}
+.update-card .btn.block{width:100%}
+
+/* ===== v1.2.3 카피라이트 푸터 (하단 탭바 위 · 인쇄에서는 숨김) ===== */
+body{display:flex;flex-direction:column;min-height:100vh}
+.view{flex:1 0 auto;width:100%}
+.app-footer{width:100%;max-width:860px;margin:0 auto;padding:4px 14px calc(var(--tabs-h) + 18px + env(safe-area-inset-bottom));text-align:center;color:var(--muted);user-select:none;-webkit-user-select:none}
+.app-footer-main{font-size:11.5px;font-weight:600;line-height:1.55;letter-spacing:.01em;word-break:keep-all;overflow-wrap:anywhere}
+.app-footer-sub{font-size:10.5px;font-weight:600;opacity:.85;margin-top:2px;letter-spacing:.02em}
 
 @media print{
   @page{size:A4;margin:0}

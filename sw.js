@@ -1,5 +1,7 @@
 /* 학생회 자동화 — 오프라인 앱 셸 서비스 워커 (같은 출처만 캐시, 네트워크 우선 → 실패 시 캐시) */
-const CACHE_NAME = "my-council-app-v1.2.2";
+/* v1.2.3: message SKIP_WAITING → self.skipWaiting() · activate 는 my-council-app-* 캐시만 정리(다른 앱 캐시 보호) */
+const CACHE_PREFIX = "my-council-app-";
+const CACHE_NAME = "my-council-app-v1.2.3";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -24,9 +26,20 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(
+        keys.filter((k) => k.indexOf(CACHE_PREFIX) === 0 && k !== CACHE_NAME).map((k) => caches.delete(k))
+      ))
       .then(() => self.clients.claim())
   );
+});
+
+/* v1.2.3: 페이지의 [🔄 새로고침] 이 대기 중인 새 워커에 SKIP_WAITING 을 보내면 즉시 활성화 */
+self.addEventListener("message", (event) => {
+  const data = event.data;
+  const type = (data && typeof data === "object") ? data.type : data;
+  if (type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("fetch", (event) => {

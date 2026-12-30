@@ -26,17 +26,24 @@
     <span class="spacer"></span>
     <span id="topSync" class="chip sync sync-local" data-sync-state="local" onclick="App.openCollab()" title="팀 공유 상태 — 눌러서 설정 열기">💾 로컬 전용</span>
     <button class="icon-btn theme-btn" id="btnTheme" onclick="App.toggleTheme()" title="라이트 모드로 전환 (현재: 다크)" aria-label="라이트 모드로 전환 (현재: 다크)" aria-pressed="true">☀️ 라이트</button>
+    <button class="icon-btn refresh-btn" id="btnRefresh" onclick="App.forceUpdateApp()" title="새로고침 · 최신 버전 확인" aria-label="새로고침 · 최신 버전 확인" aria-busy="false">🔄</button>
   </div>
+  <button class="update-banner hidden" id="btnUpdateChip" onclick="App.forceUpdateApp()" aria-label="새 버전이 있어요 — 눌러서 최신 버전으로 업데이트"><span>🆕 새 버전이 있어요!</span><span class="update-cta">업데이트</span></button>
 </header>
 
 <main id="view" class="view"></main>
+
+<footer class="app-footer" id="appFooter" aria-label="저작권 및 라이선스">
+  <div class="app-footer-main">© 2026 최우영 · 경남대학교 로컬크리에이터학과 학생자치회 · MIT License (오픈소스, 누구나 자유롭게 사용)</div>
+  <div class="app-footer-sub">학생회 자동화 <span id="footerVersion">v1.2.3</span> · 오프라인 동작 · 광고·추적 없음</div>
+</footer>
 
 <nav class="tabs" id="tabs">
   <button data-tab="events" onclick="App.go('events')">① 행사</button>
   <button data-tab="tasks" onclick="App.go('tasks')">② 할 일</button>
   <button data-tab="audit" onclick="App.go('audit')">③ 감사</button>
   <button data-tab="settings" onclick="App.go('settings')">④ 설정</button>
-  <span class="ver" id="version">v1.2.2</span>
+  <span class="ver" id="version">v1.2.3</span>
 </nav>
 
 <div id="modal" class="overlay hidden"></div>
