@@ -1,5 +1,13 @@
 /* =====================================================================
-   학생회 자동화 v1.3.0 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   학생회 자동화 v1.3.1 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   v1.3.1 (핫픽스): 새로고침·재방문 뒤에도 저장된 로그인 세션(이메일·Google·승인번호)을 자동 복원 —
+           v1.3.0 은 이메일로 로그인한 회장(c.uid 저장됨·authMode '')이 다시 열면 자동 재연결을 건너뛰어
+           Firebase 가 열리지 않았고, [📨 초대장 만들기] 카드가 폼 대신 '먼저 아래 [회장님 로그인 · 연결]에서 로그인하시면…'
+           안내로 되돌아갔다 (✅ 회장 (관리자) 카드와 동시에 뜨는 모순). 이제 init 에서 configured·config·!sim 이면
+           로그인 방식과 무관하게 startCollabAutoConnect 로 세션을 복원하고, auth 복원 즉시 다시 렌더한다.
+           · [⚙️ 회장님 로그인 · 연결 열기] 버튼은 #foldAdvanced·#foldCollab 을 모두 펼치고
+             ☁️ 팀 공유 로그인·연결 섹션으로 scrollIntoView + 포커스 (v1.3.0 은 맨 위로 scrollTo(0,0) 해서 안 열린 것처럼 보였다)
+           · 세션 복원 중에는 초대장 카드에 '🔄 회장님 로그인 세션을 이어서 여는 중' 안내, 실패·로그아웃 상태에서만 로그인 안내
    v1.3.0: 초간단 승인번호 입장 — 받는 분은 [내 이름 + 승인번호 6자리]만 입력 → Firebase 익명 로그인(signInAnonymously)
            뒤 invites/{pin} 확인 → members/{uid} 즉시 생성(joinedVia:'pin') → 승인 대기 없이 바로 그 직위로 업무 시작
            · 회장님은 ④ 설정 맨 위 [📨 초대장 만들기] 한 카드(직위 칩/직접 입력 + 권한 선택 + 6자리 번호 생성·카톡 초대장 복사·취소)
@@ -26,7 +34,7 @@
 (function () {
 'use strict';
 
-const APP_VERSION = 'v1.3.0';
+const APP_VERSION = 'v1.3.1';
 const APP_CACHE_PREFIX = 'my-council-app-';
 const STORAGE_KEY = 'council_app_v1_state';
 const APP_BASE_URL = 'https://sajo2210-star.github.io/my-council-app/';
@@ -1635,6 +1643,21 @@ function readOnlyBanner(){
   return '<div class="card tight read-only-banner" id="roBanner">👁 읽기 전용 화면 (' + esc(roleMeta().label) + ') — 편집·추가·삭제 버튼이 숨겨지고 입력칸이 잠깁니다. 의견은 아래 💬 확인·승인 코멘트에 남길 수 있습니다.</div>';
 }
 function foldAttr(key){ return (ui.openFolds && ui.openFolds.has(key) ? ' open' : '') + ' ontoggle="App.onFoldToggle(this)"'; }
+/* v1.3.1: 펼친 [☁️ 팀 공유] 섹션을 화면으로 끌어오고 summary 에 포커스 (키보드·스크린리더도 바로 그 자리에서 시작) */
+function scrollToCollabFold(){
+  const run = () => {
+    const el = $('foldCollab') || $('foldAdvanced');
+    if (!el) return;
+    try { el.scrollIntoView({ block: 'start' }); } catch (e) { try { el.scrollIntoView(); } catch (e2) {} }
+    const sum = el.querySelector('summary');
+    if (sum) {
+      if (!sum.hasAttribute('tabindex')) sum.setAttribute('tabindex', '-1');
+      try { sum.focus({ preventScroll: true }); } catch (e) { try { sum.focus(); } catch (e2) {} }
+    }
+  };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(run));
+  else run();
+}
 function syncChip(){
   const c = collabState();
   if (c.sim) return { state: 'demo', text: '🧪 미리보기 · ' + roleMeta(c.sim).short };
@@ -2972,6 +2995,8 @@ async function handleAuthUser(user){
   if (!user.isAnonymous && user.email) c.authMode = ''; // 이메일·Google 계정으로 로그인되면 승인번호 입장 모드 해제
   c.uid = user.uid; c.email = user.email || '';
   if (user.displayName) c.displayName = user.displayName;
+  // v1.3.1: Firebase 세션이 복원되면(uid 확정) 즉시 다시 그린다 — [📨 초대장 만들기] 카드가 로그인 안내에 머물지 않고 바로 실제 폼으로 전환
+  save({remote: true}); if (ui.tab === 'settings') render();
   if (inviteNotice.kind === 'ok') { inviteNotice.kind = ''; inviteNotice.text = ''; }
   const orgRef = sdk.doc(db, 'organizations', c.orgId);
   let orgSnap;
@@ -3380,6 +3405,10 @@ function pinJoinCardHTML(){
     '<div class="hero-hint tiny muted">카톡 초대장의 링크를 누르면 승인번호가 자동으로 채워져요.</div>' +
     '</div>';
 }
+function isRestoringSession(){
+  const c = collabState();
+  return !!(c.configured && c.config && c.uid && !c.sim && c.status !== 'need_login' && c.status !== 'error');
+}
 function inviteMakerCardHTML(){
   if (!canAdmin()) return '';
   const c = collabState();
@@ -3389,7 +3418,12 @@ function inviteMakerCardHTML(){
     '<div class="hero-title">📨 초대장 만들기</div>' +
     '<div class="hero-sub">직위를 고르고 버튼 한 번 — <b>6자리 승인번호</b>와 카톡에 붙여넣을 초대장을 만들어 드려요.</div>';
   if (!ready) {
-    h += '<div class="invite-maker-local" id="pinInviteLocalNote">먼저 아래 [회장님 로그인 · 연결]에서 로그인하시면 승인번호를 만들 수 있어요. ' +
+    // v1.3.1: 로그인 세션은 저장돼 있는데 Firebase 가 아직 안 열렸으면 '로그인하세요' 대신 '세션 이어서 여는 중' 안내
+    const restoring = isRestoringSession();
+    h += '<div class="invite-maker-local" id="pinInviteLocalNote" data-state="' + (restoring ? 'restoring' : 'local') + '">' +
+      (restoring
+        ? '🔄 회장님 로그인 세션을 이어서 여는 중이에요… 잠시만 기다려 주세요. '
+        : '먼저 아래 [회장님 로그인 · 연결]에서 로그인하시면 승인번호를 만들 수 있어요. ') +
       '<button type="button" class="btn sm" id="btnOpenAdminConnect" onclick="App.openCollab()">⚙️ 회장님 로그인 · 연결 열기</button></div>' +
       '</div>';
     return h;
@@ -3981,7 +4015,15 @@ const App = {
   rerender(){ render(); },
   onToggle(el){ const k = el.dataset.step; if (!k) return; if (el.open) ui.openSteps.add(k); else ui.openSteps.delete(k); },
   onFoldToggle(el){ const k = el.id === 'foldCollab' ? 'collab' : (el.id || '').replace(/^fold/, '').toLowerCase(); if (!k) return; if (el.open) ui.openFolds.add(k); else ui.openFolds.delete(k); },
-  openCollab(){ ui.tab = 'settings'; ui.openFolds.add('advanced'); ui.openFolds.add('collab'); render(); window.scrollTo(0, 0); if (canAdmin() && inviteStoreReady()) loadInvites().catch(() => {}); },
+  openCollab(){
+    ui.tab = 'settings'; ui.openFolds.add('advanced'); ui.openFolds.add('collab'); render();
+    const c = collabState();
+    // v1.3.1: 세션 자동 복원이 중단돼 있으면(로그인 필요·오류·오프라인) 버튼 한 번으로 다시 연결한다
+    if (c.configured && c.config && !c.sim && !collabRt.db && c.status !== 'online') startCollabAutoConnect().catch(() => {});
+    if (canAdmin() && inviteStoreReady()) loadInvites().catch(() => {});
+    // v1.3.1: v1.3.0 은 window.scrollTo(0, 0) 이라 펼쳐진 [⚙️ 고급 설정] 이 화면 밖(아래)에 있어 '안 열리는' 것처럼 보였다 → 실제로 그 자리로 이동 + 포커스
+    scrollToCollabFold();
+  },
   openNewEvent(){ if (!guard('edit')) return; ui.modal = 'newEvent'; renderModal(); },
   closeModal(){ ui.modal = null; ui.modalEventId = null; renderModal(); },
   openEditEvent(){ if (!guard('edit')) return; ui.modal = 'editEvent'; ui.modalEventId = ui.eventId; renderModal(); },
@@ -5233,8 +5275,11 @@ function applyInviteFromLocation(){
 async function startCollabAutoConnect(){
   const c = collabState();
   if (!c.configured || !c.config) return;
+  // v1.3.1: 세션을 다시 여는 동안은 '연결 중'으로 표시 — 초대장 카드가 '로그인하세요'로 보이지 않게 한다
+  if (!collabRt.db) { c.status = 'connecting'; c.statusMsg = 'Firebase 연결 중…'; save({remote: true}); if (ui.tab === 'settings') render(); }
   try {
     await ensureAuthAndStart();
+    if (ui.tab === 'settings') render();
   } catch (e) {
     c.status = 'need_login'; c.statusMsg = '인터넷 연결 후 [🔌 Firebase 연결]을 다시 눌러 주세요';
     save({remote: true});
@@ -5253,12 +5298,13 @@ function init(){
   render();
   bindEvents();
   if (inviteEntry && inviteEntry.mode === 'auto') { startCollabAutoConnect().catch(() => {}); }
-  else if (inviteEntry && inviteEntry.mode === 'already-logged-in') { /* 기존 세션 유지 */ }
+  else if (inviteEntry && inviteEntry.mode === 'already-logged-in') { /* 기존 세션 유지 — 초대 링크가 지금 로그인된 팀·계정을 덮어쓰지 않는다 */ }
   else {
-    // 저장된 firebaseConfig 가 있으면 다시 열어도 자동 재연결 (로그인 세션 복원)
+    // v1.3.1: 저장된 firebaseConfig 가 있으면 다시 열어도 자동 재연결 (로그인 세션 복원)
+    //   이메일·Google·승인번호(익명) 로그인 모두 대상 — v1.3.0 은 c.uid 가 남아 있는 이메일 로그인을 건너뛰어
+    //   collabRt.db 가 없어진 채 '[📨 초대장 만들기]'가 '로그인 전' 안내로 남았다
     const c0 = collabState();
-    if (c0.configured && c0.config && c0.authMode === 'anon' && !c0.sim) startCollabAutoConnect().catch(() => {});
-    else if (c0.configured && c0.config && !c0.uid && !c0.sim) startCollabAutoConnect().catch(() => {});
+    if (c0.configured && c0.config && !c0.sim) startCollabAutoConnect().catch(() => {});
   }
   window.addEventListener('offline', () => { if (collabActive()) { const c = collabState(); c.status = 'offline'; c.statusMsg = '오프라인 대기 — 연결되면 자동 재동기화'; save({remote: true}); if (ui.tab === 'settings') render(); } });
   window.addEventListener('online', () => { if (collabActive()) { const c = collabState(); c.status = 'online'; c.statusMsg = '실시간 동기화 중'; save({remote: true}); pushLocalChanges().catch(() => {}); if (ui.tab === 'settings') render(); } });

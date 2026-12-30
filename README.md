@@ -1,9 +1,10 @@
-# 학생회 자동화 v1.3.0 — 정적 PWA (학생회 사업·예산·감사 관리 + Firebase 팀 공유)
+# 학생회 자동화 v1.3.1 — 정적 PWA (학생회 사업·예산·감사 관리 + Firebase 팀 공유)
 
 > 정본 근거: `work/student_council_ocr/student_council_automation_blueprint.md`, `work/student_council_ocr/student_council_rules_and_forms.md`
 > 미라클(`@choiuyeong340`)과 의논한 실무 포인트(실수 3가지·아이디어 5가지·2026 사업 3건 역검증)를 규정·K-YOULIFE 필드와 합쳐 넣었다.
 
 **유지비 0원 · 서버 없음 · 로컬 저장(localStorage) 기본 · 규칙팩 JSON 분리 · 오프라인 동작**
+**v1.3.1 핫픽스: 새로고침·재방문 뒤 저장된 로그인 세션 자동 복원 — v1.3.0 은 이메일·Google 로그인 회장(`c.uid` 저장·`authMode` '')이 새로고침하면 `init()` 의 자동 재연결 조건(`authMode==='anon' || !c.uid`)에 걸리지 않아 Firebase 가 열리지 않았고, 그 결과 `[✅ sajo2210@gmail.com님, 시작됐어요 · 회장 (관리자)]` 카드와 동시에 `📨 초대장 만들기` 카드가 실제 폼(직위 칩·입력칸·권한·만들기 버튼) 대신 `먼저 아래 [회장님 로그인 · 연결]에서 로그인하시면 승인번호를 만들 수 있어요` 안내로 되돌아갔다. 이제 `configured && config && !sim` 이면 로그인 방식과 무관하게 `startCollabAutoConnect()` 로 세션을 복원하고 auth 복원(uid 확정)·DB 준비 즉시 다시 렌더한다. 복원 중에는 카드에 `🔄 회장님 로그인 세션을 이어서 여는 중이에요…` 표시, 실패·로그아웃 상태에서만 로그인 안내. `[⚙️ 회장님 로그인 · 연결 열기]` 버튼은 `#foldAdvanced`·`#foldCollab` 두 `<details>` 를 모두 펼치고 `☁️ 팀 공유` 섹션으로 `scrollIntoView` + `summary` 포커스(기존 `window.scrollTo(0,0)` 때문에 화면 맨 위로 돌아가 안 열린 것처럼 보이던 문제 수정 · 세션이 끊긴 상태면 다시 연결 시도) · `verify_v130_pin.py` 에 재현 케이스 H(65/65 PASS) · `verify_v130_pin.py`·실서버 스모크 스크립트 버전 기대값 v1.3.1 · `sw.js CACHE_NAME = my-council-app-v1.3.1` · `firebase/firestore.rules` 규칙 내용은 v1.3.0 그대로
 **v1.3.0 추가: 초간단 승인번호 입장 — 받는 분은 `④ 설정` 맨 위 `🔑 승인번호로 시작하기` 카드에서 `[내 이름] + [승인번호 6자리]`만 넣고 `[시작하기]` → Firebase 익명 로그인(`signInAnonymously`) 뒤 `organizations/{orgId}/invites/{pin}` 확인 → `members/{uid}` 즉시 생성(`displayName · role · roleLabel · roleName · presetKey · canAudit · maskSensitive · inviteCode · joinedVia:'pin' · status:'active'`) → **승인 대기 없이 바로 그 직위로 업무 시작**(이메일·비밀번호 없음, 이후 세션 자동 복원) · 회장님은 맨 위 `📨 초대장 만들기` 한 카드(직위 칩/직접 입력 + 권한 4종 자동 선택 + 랜덤 숫자 6자리 승인번호 생성 → `invites/{pin}` 저장 → 카톡 붙여넣기용 초대장 문구 생성·복사 · 활성 목록 `[📋 복사] [취소]` · `admin`/`승인대기` 이름 차단) · **없는 직위 이름을 직접 입력하면 `settings.rolePresets`에 자동 추가 + `organizations/{orgId}.rolePresets` 즉시 동기화 + 초대 칩·⑤ 팀원 역할 관리·역할 미리보기에 바로 노출** · `firebaseConfig`·3단계 가이드·규칙 복사·이메일/Google 로그인·직위 관리·팀원 관리·역할 미리보기는 `⚙️ 고급 설정 (회장님·개발자용)` `<details>` 기본 접힘 안으로 정리 · `firebase/firestore.rules` v1.3.0(숫자 6자리 `^[0-9]{6}$` + 기존 `^[A-Z0-9]{4,12}$` 허용, role 등급·admin 금지·displayName·초대 문서 정확 일치 유지)**
 **v1.2.4 추가: 직위 지정 초대 → 자동 부여(`organizations/{orgId}/invites/{code}` + Firestore 규칙 서버 강제 · `admin` 직위 초대 절대 불가) · 범용 커스텀 직위(Role Preset) 추가·이름 수정·삭제(`settings.rolePresets` → `organizations/{orgId}.rolePresets` 동기화 · 회장은 이름만 수정 가능·권한/삭제 보호) · `③ 팀원 초대` 직위 칩(총무부장/부회장/교수님/대의원/승인대기(기본)) + `📋 [직위] 초대 링크 생성·복사`(`?join=&code=&role=<presetKey>#cfg=` · 이름 바꾼 커스텀 직위는 `&rl=<직위명>` UI 힌트) + 활성 초대 목록·취소(비활성화) · 초대 링크 진입 배너 `🎉 [총무부장] 직위로 초대받으셨어요! 이메일·비밀번호만 입력하면 바로 업무를 시작할 수 있어요.` · 3단계 Firebase 가이드 기본 접힘(`<details id="collabGuide">`, `▶ 새 팀을 처음 만드는 회장님만 펼쳐 보세요 (무료 Spark 요금제)`) · 하단 탭바 리디자인(SVG 라인 아이콘 + 라벨 2단 · 반투명 블러 바 · 활성 알약 · 탭바 버전 글씨 제거 — 버전은 푸터·④ 설정에 표시)**
 **v1.2.3 추가: 1탭 최신 버전 새로고침(헤더 `🔄` · ④ 설정 상단 `🔄 최신 버전으로 새로고침`) + 새 버전 자동 감지 배너(`visibilitychange`·SW `updatefound` → `🆕 새 버전이 있어요! [업데이트]`) + 하단 탭바 확대(15px·굵기 700·터치 높이 56px 이상·활성 탭 필+하단 바·탭바 66px) + 카피라이트 푸터(`© 2026 최우영 · 경남대학교 로컬크리에이터학과 학생자치회 · MIT License (오픈소스, 누구나 자유롭게 사용)`) · 새로고침은 `my-council-app-*` 캐시만 삭제하고 `localStorage`(행사·장부·`firebaseConfig`·테마)는 절대 건드리지 않음 · 오프라인은 캐시 유지+친절 토스트**
@@ -26,7 +27,7 @@ work/my-council-app/
                              + v1.2.2 자동완성(-webkit-autofill) 다크/라이트 가독성·입력칸 email/password 테마 스타일·모바일 초대 링크 슬림
                              + v1.2.1 원클릭 초대 링크(`#cfg=` base64url 자동 적용·자동 연결·손상 링크 처리)
                              + v1.2.0 A4 6줄·회비/학년도 롤오버·연간 배분·특별예산·주요 행사 6종·CSV·통장 대조·K-YOULIFE·AI 추천글·5개 역할)
-  sw.js                      서비스워커 (앱 셸 오프라인 캐시: my-council-app-v1.3.0 · message SKIP_WAITING · activate 는 my-council-app-* 캐시만 정리)
+  sw.js                      서비스워커 (앱 셸 오프라인 캐시: my-council-app-v1.3.1 · message SKIP_WAITING · activate 는 my-council-app-* 캐시만 정리)
   manifest.webmanifest       PWA 설치 정보 (standalone, 아이콘 192/512/SVG)
   icons/icon-192.png, icon-512.png, icon.svg
   presets/
@@ -46,11 +47,12 @@ work/my-council-app/
                              손상 링크 크래시 0·이미 로그인 안전 처리·390/1280 넘침 0·콘솔/페이지 오류 0)
   verify_v122_autofill.py    v1.2.2 자동완성 가독성·초대 링크 슬림 검증 (36개 항목: 다크/라이트 입력칸·
                              플레이스홀더·autofill CSS 규칙·WCAG 대비·390px 링크 칸 48px·전체 링크 복사·넘침 0·오류 0)
-  verify_v130_pin.py         v1.3.0 초간단 승인번호 입장·초대장 만들기 검증 (59개 항목: 이름+6자리 승인번호 카드·
+  verify_v130_pin.py         v1.3.1 초간단 승인번호 입장·초대장 만들기 + 핫픽스 검증 (65개 항목: 이름+6자리 승인번호 카드·
                              숫자만 입력·미연결/형식 안내·회장 초대장 카드·6자리 번호 생성·카톡 문구 복사·취소·
                              없는 직위 자동 추가(서기·홍보부장)+org.rolePresets 동기화·#cfg 승인번호 링크→익명 로그인→
                              members/{uid}(joinedVia:'pin')→즉시 업무 시작·세션 자동 복원·대의원/교수님 등급·
-                             잘못된/취소/ admin 승인번호·auth/operation-not-allowed·고급 설정 접힘·rules 검사·넘침 0·오류 0)
+                             잘못된/취소/ admin 승인번호·auth/operation-not-allowed·고급 설정 접힘·rules 검사·넘침 0·오류 0·
+                             v1.3.1 H: 이메일 회장 세션 새로고침 자동 복원 → 초대장 카드 즉시 폼 · 연결 열기 버튼 scrollIntoView·포커스)
   verify_v124_role_invite.py v1.2.4 직위 지정 초대·자동 부여·커스텀 직위·가이드 접힘 검증 (53개 항목: ③ 직위 칩·
                              admin 불가·[직위] 초대 링크 생성·invites 문서·취소·초대 배너·홍보부장 추가·총무부장→재무국장·
                              회장→학생회장·삭제 2단계·validInviteDoc/inviteMemberPayload·firestore.rules·넘침 0·오류 0)
@@ -60,6 +62,19 @@ work/my-council-app/
   LICENSE                    MIT License (© 2026 최우영)
   .nojekyll                  GitHub Pages 그대로 서빙용
 ```
+
+## 1.00b v1.3.1 핫픽스 — 세션 자동 복원 · [📨 초대장 만들기] 즉시 폼 · [⚙️ 회장님 로그인 · 연결 열기] 이동
+
+- **증상**(우영님 PC 사진 2026-12-30): ④ 설정 맨 위 `📨 초대장 만들기` 카드가 입력 폼 없이 `먼저 아래 [회장님 로그인 · 연결]에서 로그인하시면 승인번호를 만들 수 있어요. [⚙️ 회장님 로그인 · 연결 열기]` 만 보이는데, 바로 아래 카드는 `✅ sajo2210@gmail.com님, 시작됐어요` · `회장 (관리자)` · `로컬크리에이터학생회` 로 표시됨. `[⚙️ 회장님 로그인 · 연결 열기]` 를 눌러도 아무 변화가 없음.
+- **원인 2가지**
+  1. `init()` 자동 재연결 조건이 `c.authMode === 'anon'` 또는 `!c.uid` 인 경우만이라, 이메일·Google 로그인 회장은 `c.uid` 가 저장돼 새로고침 시 조건에 걸리지 않음 → Firebase SDK/DB(`collabRt.db`)가 열리지 않아 `inviteStoreReady()` 가 false → 초대장 카드가 로컬 안내로 폴백. 반면 `[✅ 시작됐어요]` 카드는 저장된 `c.uid·c.role` 로 표시되어 모순.
+  2. `App.openCollab()` 이 `<details>` 는 펼치지만 `window.scrollTo(0, 0)` 으로 맨 위로 돌아가서, 화면 아래(`📨 초대장 만들기` 아래 여러 접힘 카드 뒤)에 있는 `⚙️ 고급 설정` 이 뷰포트 밖에 있어 "연결이 안 열리는" 것처럼 보임.
+- **수정**
+  - `init()`: `configured && config && !sim` 이면 로그인 방식과 무관하게 `startCollabAutoConnect()` — `ensureAuthAndStart()` 뒤 설정 탭을 다시 렌더하고, `handleAuthUser()` 에서 uid 가 확정되면 즉시 `render()` → `inviteStoreReady()` true → 초대장 카드가 직위 칩(admin·승인대기 제외)·직접 입력칸·권한 선택·`📨 초대장 + 6자리 번호 만들기` 버튼·활성 초대장 목록으로 바로 전환. `already-logged-in`(초대 링크를 이미 로그인한 상태에서 연 경우)은 기존처럼 덮어쓰지 않음.
+  - `startCollabAutoConnect()`: 세션 복원 중에는 `status='connecting'` → 초대장 카드는 `🔄 회장님 로그인 세션을 이어서 여는 중이에요… 잠시만 기다려 주세요.` + `[⚙️ 회장님 로그인 · 연결 열기]` (`#pinInviteLocalNote[data-state=restoring]`), 실제 로그아웃/로컬 상태에서만 기존 `먼저 아래 [회장님 로그인 · 연결]…` 안내.
+  - `App.openCollab()`: 두 `<details>` 를 펼친 뒤 `scrollToCollabFold()` 로 `#foldCollab`(`☁️ 팀 공유` summary)을 `scrollIntoView({block:'start'})` + 포커스. 세션이 끊겨 있으면(`!collabRt.db && status !== 'online'`) 자동 재연결도 시작. `window.scrollTo(0,0)` 제거.
+  - 버전 `v1.3.1`(앱·푸터) · `sw.js CACHE_NAME = my-council-app-v1.3.1` · `firebase/firestore.rules` 는 규칙 변경 없음(v1.3.0 그대로).
+- **검증**: `verify_v130_pin.py` 65/65 PASS (신규 H그룹: 로컬에서 연결 열기 버튼 → `#foldAdvanced.open`·`#foldCollab.open` true + 뷰포트 안 scrollIntoView + summary 포커스 · 이메일 회장 로그인 → 새로고침 → 초대장 카드 즉시 폼·로그인 안내 없음·익명/signOut 재호출 0 · 로그아웃 후 재확인) · 회귀 v124(53) · v123(50) · v110(101) · v100(115) · v121(53) · v122(36) · v120(188) PASS · 실서버 스모크 `work/verify_council_live_smoke.py` PASS.
 
 ## 1.00 v1.3.0 새 기능 — 초간단 승인번호 입장 · 회장 [📨 초대장 만들기] · ⚙️ 고급 설정 접힘
 
@@ -288,9 +303,12 @@ cd work && ./pw my-council-app/verify_v123_refresh.py
 # firestore.rules invites/멤버 생성 규칙·390/1280 넘침 0·콘솔/페이지 오류 0)
 cd work && ./pw my-council-app/verify_v124_role_invite.py
 
-# v1.3.0 검증 (초간단 승인번호 입장·초대장 만들기·없는 직위 자동 추가·익명 로그인(모의 SDK)·세션 자동 복원·
-# 오류 안내·고급 설정 접힘·v1.3.0 firestore.rules·390/1280 넘침 0·콘솔/페이지 오류 0)
+# v1.3.1 검증 (v1.3.0 전체 + 핫픽스 H: 이메일 회장 세션 새로고침 자동 복원→초대장 카드 즉시 폼·연결 열기 버튼 scrollIntoView·포커스·
+# 로그아웃 상태 연결 열기 · v1.3.1 버전/CACHE_NAME · 390/1280 넘침 0·콘솔/페이지 오류 0)
 cd work && ./pw my-council-app/verify_v130_pin.py
+
+# v1.3.1 실서버 스모크 (GitHub Pages 배포 후 · 모의 SDK 로 세션 자동 복원까지 확인)
+cd work && ./pw verify_council_live_smoke.py
 ```
 
 검증 산출물 (workspace `tool-results/`):
@@ -314,10 +332,12 @@ cd work && ./pw my-council-app/verify_v130_pin.py
 - `pwa_council_v124_setup_collapsed_390_dark.png` — v1.2.4 390px 다크: 기본 접힌 3단계 가이드(`▶ 새 팀을 처음 만드는 회장님만 펼쳐 보세요`) + 새 탭바
 - `pwa_council_v124_role_invite_results.json` (v1.2.4 항목 53개 PASS/FAIL)
 - `pwa_council_v124_live_390_dark.png` · `pwa_council_v124_live_results.json` (v1.2.4 실서버 스모크)
-- `pwa_council_v130_pin_join_390_dark.png` — v1.3.0 390px 다크: 받는 분 `🔑 승인번호로 시작하기` 카드(내 이름 + 482910 자동 채움)
-- `pwa_council_v130_pin_invite_390_dark.png` — v1.3.0 390px 다크: 회장 `📨 초대장 만들기` 카드 + 카톡 초대장 문구 + 접힌 ⚙️ 고급 설정
-- `pwa_council_v130_pin_results.json` (v1.3.0 항목 59개 PASS/FAIL)
-- `pwa_council_v130_live_390_dark.png` · `pwa_council_v130_live_results.json` (v1.3.0 실서버 스모크)
+- `pwa_council_v130_pin_join_390_dark.png` · `pwa_council_v130_pin_invite_390_dark.png` · `pwa_council_v130_pin_results.json` (v1.3.0 때 산출물 — 이력 보관)
+- `pwa_council_v131_pin_join_390_dark.png` — v1.3.1 390px 다크: 받는 분 `🔑 승인번호로 시작하기` 카드(내 이름 + 482910 자동 채움)
+- `pwa_council_v131_pin_invite_390_dark.png` — v1.3.1 390px 다크: 회장 `📨 초대장 만들기` 카드 + 카톡 초대장 문구 + 접힌 ⚙️ 고급 설정
+- `pwa_council_v131_admin_invite_390_dark.png` — v1.3.1 390px 다크: 이메일 회장 세션 새로고침 자동 복원 직후 `📨 초대장 만들기` 폼 펼침 + 바로 아래 `✅ sajo2210@gmail.com님, 시작됐어요 · 회장 (관리자) · 로컬크리에이터학생회` 카드 (v1.3.1 핫픽스 대표 화면)
+- `pwa_council_v131_pin_results.json` (v1.3.1 항목 65개 PASS/FAIL)
+- `pwa_council_v131_live_390_dark.png` · `pwa_council_v131_live_results.json` (v1.3.1 실서버 스모크)
 
 ## 7. 데이터·개인정보
 

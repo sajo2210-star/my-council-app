@@ -1,7 +1,7 @@
 /* 학생회 자동화 — 오프라인 앱 셸 서비스 워커 (같은 출처만 캐시, 네트워크 우선 → 실패 시 캐시) */
-/* v1.3.0: CACHE_NAME 갱신 (message SKIP_WAITING → self.skipWaiting() · activate 는 my-council-app-* 캐시만 정리(다른 앱 캐시 보호) */
+/* v1.3.1: CACHE_NAME 갱신 — 세션 자동 복원·초대장 카드·고급 설정 이동 핫픽스 (message SKIP_WAITING → self.skipWaiting() · activate 는 my-council-app-* 캐시만 정리(다른 앱 캐시 보호) */
 const CACHE_PREFIX = "my-council-app-";
-const CACHE_NAME = "my-council-app-v1.3.0";
+const CACHE_NAME = "my-council-app-v1.3.1";
 const APP_SHELL = [
   "./",
   "./index.html",

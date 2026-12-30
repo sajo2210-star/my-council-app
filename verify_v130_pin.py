@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""학생회 자동화 v1.3.0 — Playwright 헤드리스 전수 검증 (verify_v130_pin.py)
+"""학생회 자동화 v1.3.1 — Playwright 헤드리스 전수 검증 (verify_v130_pin.py · v1.3.0 검증 + v1.3.1 핫픽스 재현 케이스 H 추가)
 
 검증 범위
-  A. 부팅·버전(v1.3.0)·맨 위 [🔑 승인번호로 시작하기] 카드 — 내 이름 + 승인번호 6자리(inputmode=numeric·maxlength=6·숫자만) + [시작하기]
+  A. 부팅·버전(v1.3.1)·맨 위 [🔑 승인번호로 시작하기] 카드 — 내 이름 + 승인번호 6자리(inputmode=numeric·maxlength=6·숫자만) + [시작하기]
      · 기본 접힘 [⚙️ 고급 설정 (회장님·개발자용)] · 이메일/비밀번호 칸 기본 숨김 · 형식/미연결 안내
   B. 회장 [📨 초대장 만들기] — 직위 칩(admin·pending 제외) + 직접 입력 + 권한 선택(4종, 칩 선택 시 자동) +
      6자리 숫자 승인번호 생성·카톡 초대장 문구 복사·활성 목록 [복사][취소]·admin/승인대기 이름 차단
@@ -17,12 +17,16 @@
      · 회장 이메일 로그인(모의 SDK) → 초대장 → 새 직위 자동 추가 → organizations/{orgId}.rolePresets 동기화
   F. firebase/firestore.rules — 숫자 6자리(^[0-9]{6}$) + 기존 영문/숫자(^[A-Z0-9]{4,12}$) · role 등급 강제 · admin 불가 ·
      displayName 포함 · invite 문서와 정확히 일치 · 권한 상승 차단 · 파일 == 앱 내장 규칙 · SETUP_GUIDE 익명(Anonymous) 안내
-  G. 390 다크/라이트 · 1280 넘침 0 · 콘솔/페이지 오류 0 · 대표 스크린샷 2장
+  H. v1.3.1 핫픽스 — 로그아웃 상태 [⚙️ 회장님 로그인 · 연결 열기] → #foldAdvanced·#foldCollab open + ☁️ 팀 공유로 scrollIntoView·포커스 ·
+     이메일 회장(sajo2210@gmail.com) 로그인 → 새로고침(세션 자동 복원) 직후 [📨 초대장 만들기] 카드가 즉시 직위 칩·입력칸·권한·
+     [📨 초대장 + 6자리 번호 만들기] 실제 폼으로 전환(로그인 안내로 되돌아가지 않음) · [✅ 시작됐어요 · 회장 (관리자)] 카드와 모순 없음
+  G. 390 다크/라이트 · 1280 넘침 0 · 콘솔/페이지 오류 0 · 대표 스크린샷 3장
 
 실행:  work/pw work/my-council-app/verify_v130_pin.py
-산출:  tool-results/pwa_council_v130_pin_results.json
-       tool-results/pwa_council_v130_pin_join_390_dark.png
-       tool-results/pwa_council_v130_pin_invite_390_dark.png
+산출:  tool-results/pwa_council_v131_pin_results.json
+       tool-results/pwa_council_v131_pin_join_390_dark.png
+       tool-results/pwa_council_v131_pin_invite_390_dark.png
+       tool-results/pwa_council_v131_admin_invite_390_dark.png
 """
 import base64
 import functools
@@ -43,9 +47,10 @@ OUT = WS / "tool-results"
 OUT.mkdir(exist_ok=True)
 
 APP_BASE = "https://sajo2210-star.github.io/my-council-app/"
-SHOT_JOIN = OUT / "pwa_council_v130_pin_join_390_dark.png"
-SHOT_INVITE = OUT / "pwa_council_v130_pin_invite_390_dark.png"
-RESULT_JSON = OUT / "pwa_council_v130_pin_results.json"
+SHOT_JOIN = OUT / "pwa_council_v131_pin_join_390_dark.png"
+SHOT_INVITE = OUT / "pwa_council_v131_pin_invite_390_dark.png"
+SHOT_ADMIN = OUT / "pwa_council_v131_admin_invite_390_dark.png"
+RESULT_JSON = OUT / "pwa_council_v131_pin_results.json"
 
 RESULTS = []
 
@@ -261,20 +266,20 @@ def main():
         # =====================================================================
         # A. 부팅 · 버전 · [🔑 승인번호로 시작하기] 카드 (로컬 첫 화면)
         # =====================================================================
-        print("\n[A] 부팅 · 버전(v1.3.0) · 맨 위 [🔑 승인번호로 시작하기] 카드 · 기본 접힘")
+        print("\n[A] 부팅 · 버전(v1.3.1) · 맨 위 [🔑 승인번호로 시작하기] 카드 · 기본 접힘")
         ctx_a = new_ctx(browser)
         pa = ctx_a.new_page()
         attach(pa, "A:")
         try:
             boot(pa)
-            check("A1 타이틀·#version v1.3.0·Council.version v1.3.0·푸터 버전 v1.3.0",
-                  "학생회 자동화" in pa.title() and pa.locator("#version").inner_text().strip() == "v1.3.0"
-                  and pa.evaluate("Council.version") == "v1.3.0" and pa.locator("#footerVersion").inner_text().strip() == "v1.3.0",
+            check("A1 타이틀·#version v1.3.1·Council.version v1.3.1·푸터 버전 v1.3.1",
+                  "학생회 자동화" in pa.title() and pa.locator("#version").inner_text().strip() == "v1.3.1"
+                  and pa.evaluate("Council.version") == "v1.3.1" and pa.locator("#footerVersion").inner_text().strip() == "v1.3.1",
                   (pa.title(), pa.locator("#version").inner_text(), pa.locator("#footerVersion").inner_text()))
             sw_txt = (ROOT / "sw.js").read_text(encoding="utf-8")
             app_txt = (ROOT / "app.js").read_text(encoding="utf-8")
-            check("A2 sw.js CACHE_NAME = my-council-app-v1.3.0 · app.js APP_VERSION v1.3.0 · signInAnonymously·joinedVia:'pin' 구현",
-                  'CACHE_NAME = "my-council-app-v1.3.0"' in sw_txt and "const APP_VERSION = 'v1.3.0'" in app_txt
+            check("A2 sw.js CACHE_NAME = my-council-app-v1.3.1 · app.js APP_VERSION v1.3.1 · signInAnonymously·joinedVia:'pin' 구현",
+                  'CACHE_NAME = "my-council-app-v1.3.1"' in sw_txt and "const APP_VERSION = 'v1.3.1'" in app_txt
                   and "signInAnonymously" in app_txt and "joinedVia: 'pin'" in app_txt and "joinedVia:'pin'" in app_txt.replace(" ", ""),
                   sw_txt[:120])
             onboard_default(pa)
@@ -535,13 +540,13 @@ def main():
                   n_after12 == n_before12 and "회장(관리자) 직위는 승인번호로 초대할 수 없어요" in e_adm and "승인대기 직위는 승인번호 초대에 쓸 수 없어요" in e_pend
                   and all(o["role"] in ("editor", "viewer") for o in perms) and all(o["v"] != "pending" for o in perms), (e_adm, e_pend, perms))
 
-            # 스크린샷 pwa_council_v130_pin_invite_390_dark.png (회장 카드 + 접힌 고급 설정)
+            # 스크린샷 pwa_council_v131_pin_invite_390_dark.png (회장 카드 + 접힌 고급 설정)
             pb.click('#pinInviteChips [data-pin-role="editor"]')
             pb.wait_for_timeout(300)
             pb.evaluate("window.scrollTo(0, 0)")
             pb.wait_for_timeout(2600)
             pb.screenshot(path=str(SHOT_INVITE), full_page=False)
-            check("B13 스크린샷 pwa_council_v130_pin_invite_390_dark.png 저장 (초대장 카드 + 접힌 고급 설정)",
+            check("B13 스크린샷 pwa_council_v131_pin_invite_390_dark.png 저장 (초대장 카드 + 접힌 고급 설정)",
                   SHOT_INVITE.exists() and SHOT_INVITE.stat().st_size > 12000, SHOT_INVITE.stat().st_size if SHOT_INVITE.exists() else 0)
             ov390b = pb.evaluate("document.documentElement.scrollWidth - window.innerWidth")
             pb.set_viewport_size({"width": 1280, "height": 900})
@@ -591,7 +596,7 @@ def main():
             pc.wait_for_timeout(200)
             ov_c1 = pc.evaluate("document.documentElement.scrollWidth - window.innerWidth")
             pc.screenshot(path=str(SHOT_JOIN), full_page=False)
-            check("C3 스크린샷 pwa_council_v130_pin_join_390_dark.png 저장 (이름+승인번호 482910 자동 채움 카드) · 390px 넘침 0",
+            check("C3 스크린샷 pwa_council_v131_pin_join_390_dark.png 저장 (이름+승인번호 482910 자동 채움 카드) · 390px 넘침 0",
                   SHOT_JOIN.exists() and SHOT_JOIN.stat().st_size > 12000 and ov_c1 <= 1, (SHOT_JOIN.stat().st_size if SHOT_JOIN.exists() else 0, ov_c1))
 
             pc.click("#btnPinJoin")
@@ -1021,14 +1026,158 @@ def main():
             check("F 그룹 예외 없이 실행", False, traceback.format_exc()[-700:])
 
         # =====================================================================
+        # H. v1.3.1 핫픽스 — 세션 자동 복원 → 초대장 카드 즉시 폼 · 연결 열기 버튼 동선
+        # =====================================================================
+        print("\n[H] v1.3.1 핫픽스 — 로그아웃 상태 연결 열기 버튼 동선 · 이메일 회장 세션 새로고침 자동 복원 → 초대장 카드 즉시 폼")
+        ctx_h = new_ctx(browser)
+        ctx_h.add_init_script(mock_script({
+            "organizations/demo-team": {"name": "로컬크리에이터학생회", "createdBy": "email-sajo2210@gmail.com", "inviteCode": "ABC123"},
+            "organizations/demo-team/invites/482910": dict(PIN_INVITE_482910),
+        }))
+        ph = ctx_h.new_page()
+        attach(ph, "H:")
+        try:
+            boot(ph)
+            onboard_default(ph)
+            ph.click("#tabs button[data-tab='settings']")
+            ph.wait_for_timeout(350)
+            h1a = ph.evaluate("""() => { const adv = document.getElementById('foldAdvanced'), col = document.getElementById('foldCollab');
+              const note = document.getElementById('pinInviteLocalNote');
+              return {adv: adv ? adv.open : null, col: col ? col.open : null, btn: !!document.getElementById('btnOpenAdminConnect'),
+                note: note ? note.textContent : '', noteState: note && note.dataset ? note.dataset.state : '',
+                chips: document.querySelectorAll('#pinInviteChips [data-pin-role]').length}; }""")
+            # 로그아웃(로컬) 상태에서 [⚙️ 회장님 로그인 · 연결 열기] 클릭 → 두 <details> 모두 열림 + ☁️ 팀 공유 섹션으로 실제 이동·포커스
+            ph.click("#btnOpenAdminConnect")
+            ph.wait_for_timeout(700)
+            h1 = ph.evaluate("""() => { const adv = document.getElementById('foldAdvanced'), col = document.getElementById('foldCollab');
+              const r = col ? col.getBoundingClientRect() : null; const sum = col ? col.querySelector('summary') : null;
+              const ae = document.activeElement;
+              return {adv: adv ? adv.open : null, col: col ? col.open : null, y: Math.round(window.scrollY),
+                colTop: r ? Math.round(r.top) : null, colBottom: r ? Math.round(r.bottom) : null, vh: window.innerHeight,
+                focusIsSummary: !!(ae && sum && (ae === sum || sum.contains(ae))), activeId: ae ? (ae.id || ae.tagName) : '',
+                cfgVis: !!(document.getElementById('collabConfigInput') && document.getElementById('collabConfigInput').getClientRects().length > 0),
+                colSummary: sum ? sum.textContent.trim() : ''}; }""")
+            check("H1 로그아웃(로컬) 상태: 카드에 '먼저 아래 [회장님 로그인 · 연결]에서 로그인하시면…' 안내 + [⚙️ 회장님 로그인 · 연결 열기] 버튼 · [클릭] → #foldAdvanced.open=true & #foldCollab.open=true · ☁️ 팀 공유 상단이 뷰포트 안으로 scrollIntoView · ☁️ 팀 공유 summary 에 포커스 · firebaseConfig 칸 보임 (v1.3.0 은 scrollTo(0,0) 이라 안 열린 것처럼 보였다)",
+                  h1a["adv"] is False and h1a["col"] is False and h1a["btn"] is True and h1a["chips"] == 0
+                  and h1a["noteState"] == "local" and "먼저 아래 [회장님 로그인 · 연결]에서 로그인하시면 승인번호를 만들 수 있어요" in h1a["note"]
+                  and h1["adv"] is True and h1["col"] is True and h1["y"] > 0
+                  and h1["colTop"] is not None and -4 <= h1["colTop"] <= 200 and h1["colBottom"] > 0
+                  and h1["focusIsSummary"] and "팀 공유" in h1["colSummary"] and h1["cfgVis"] is True, (h1a, h1))
+
+            # 그대로 Firebase 연결 + 이메일 회장 로그인 (실제 PC 재현 상태: sajo2210@gmail.com · 회장 (관리자) · 로컬크리에이터학생회)
+            ph.fill("#collabConfigInput", json.dumps(CFG))
+            ph.fill("#collabOrgIdInput", "demo-team")
+            ph.fill("#collabOrgNameInput", "로컬크리에이터학생회")
+            ph.click("#btnCollabConnect")
+            ph.wait_for_timeout(900)
+            ph.fill("#collabEmail", "sajo2210@gmail.com")
+            ph.fill("#collabPassword", "secret1")
+            ph.click("#btnCollabLogin")
+            ph.wait_for_timeout(1400)
+            h2 = ph.evaluate("""() => { const c = Council.collab.state; const S = window.__mockStore;
+              const card = document.getElementById('inviteMakerCard'); const join = document.getElementById('pinJoinCard');
+              return {uid: c.uid, email: c.email, role: c.role, status: c.status, admin: Council.collab.perm('admin'),
+                chips: document.querySelectorAll('#pinInviteChips [data-pin-role]').length,
+                label: !!document.getElementById('inviteLabelInput'), perm: !!document.getElementById('invitePermSelect'),
+                createBtn: (document.getElementById('btnCreatePinInvite') || {}).textContent || '',
+                localNote: !!document.getElementById('pinInviteLocalNote'), makerText: card ? card.innerText : '',
+                joinState: join && join.dataset ? join.dataset.state : '', joinText: join ? join.innerText : '',
+                list: [...document.querySelectorAll('#pinInviteList .pin-inv-item')].map(el => el.dataset.pinCode),
+                anonCalls: S.authCalls.filter(x => x[0] === 'signInAnonymously').length,
+                signOutCalls: S.authCalls.filter(x => x[0] === 'signOut').length}; }""")
+            check("H2 이메일 회장(sajo2210@gmail.com) 로그인 직후: role=admin · [📨 초대장 만들기] 카드에 직위 칩 4개·직접 입력칸·권한 선택·[📨 초대장 + 6자리 번호 만들기] 버튼 · 로그인 안내 없음 · [✅ sajo2210@gmail.com님, 시작됐어요 · 회장 (관리자) · 로컬크리에이터학생회] 카드 · 활성 초대장 482910",
+                  h2["uid"] == "email-sajo2210@gmail.com" and h2["email"] == "sajo2210@gmail.com" and h2["role"] == "admin" and h2["admin"] is True
+                  and h2["chips"] == 4 and h2["label"] and h2["perm"] and h2["createBtn"].strip() == "📨 초대장 + 6자리 번호 만들기"
+                  and h2["localNote"] is False and "회장님 로그인 · 연결" not in h2["makerText"]
+                  and h2["joinState"] == "joined" and "sajo2210@gmail.com님, 시작됐어요" in h2["joinText"] and "회장 (관리자)" in h2["joinText"]
+                  and "로컬크리에이터학생회" in h2["joinText"] and h2["list"] == ["482910"] and h2["anonCalls"] == 0, h2)
+
+            # 새로고침 = v1.3.0 버그 재현 지점: 저장된 세션(uid·role=admin·authMode '')으로 다시 열기
+            before = ph.evaluate("""() => { const S = window.__mockStore; return {signOut: S.authCalls.filter(x => x[0] === 'signOut').length,
+              anon: S.authCalls.filter(x => x[0] === 'signInAnonymously').length, getDoc: S.authCalls.filter(x => x[0] === 'getDoc').length}; }""")
+            ph.reload(wait_until="load")
+            ph.wait_for_function("() => window.__councilReady === true", timeout=8000)
+            ph.wait_for_timeout(1800)
+            ph.click("#tabs button[data-tab='settings']")
+            ph.wait_for_timeout(450)
+            h3 = ph.evaluate("""() => { const c = Council.collab.state; const S = window.__mockStore;
+              const card = document.getElementById('inviteMakerCard'); const join = document.getElementById('pinJoinCard'); const note = document.getElementById('pinInviteLocalNote');
+              const js = join ? join.querySelector('.hero-sub, .hero-hint') : null;
+              return {uid: c.uid, email: c.email, role: c.role, status: c.status, authMode: c.authMode, orgName: c.orgName,
+                admin: Council.collab.perm('admin'), permEdit: Council.collab.perm('edit'),
+                chips: document.querySelectorAll('#pinInviteChips [data-pin-role]').length,
+                roles: [...document.querySelectorAll('#pinInviteChips [data-pin-role]')].map(b => b.textContent.trim()),
+                label: !!document.getElementById('inviteLabelInput'), perm: !!document.getElementById('invitePermSelect'),
+                createBtn: (document.getElementById('btnCreatePinInvite') || {}).textContent || '',
+                localNote: !!note, noteState: note && note.dataset ? note.dataset.state : '', noteText: note ? note.textContent : '',
+                makerText: card ? card.innerText : '', makerFirst: !!(card && document.getElementById('view').firstElementChild === card),
+                joinState: join && join.dataset ? join.dataset.state : '', joinText: join ? join.innerText : '',
+                list: [...document.querySelectorAll('#pinInviteList .pin-inv-item')].map(el => el.dataset.pinCode),
+                signOutDelta: S.authCalls.filter(x => x[0] === 'signOut').length,
+                anonDelta: S.authCalls.filter(x => x[0] === 'signInAnonymously').length,
+                getDocDelta: S.authCalls.filter(x => x[0] === 'getDoc').length}; }""")
+            check("H3 새로고침(v1.3.0 재현 케이스) 직후 ④ 설정: 이메일·Google 회장 세션 자동 복원(같은 uid·role=admin·online·org 로컬크리에이터학생회) — [📨 초대장 만들기] 카드가 즉시 실제 폼(직위 칩 4개·직접 입력칸·권한 선택·만들기 버튼)으로 전환 · '먼저 아래 [회장님 로그인 · 연결]…' 안내/버튼 없음 · 활성 초대장 482910 유지 · 익명 로그인·signOut 재호출 0",
+                  h3["uid"] == "email-sajo2210@gmail.com" and h3["email"] == "sajo2210@gmail.com" and h3["role"] == "admin" and h3["authMode"] == ""
+                  and h3["status"] == "online" and h3["orgName"] == "로컬크리에이터학생회" and h3["admin"] is True and h3["permEdit"] is True
+                  and h3["chips"] == 4 and all(any(x in r for r in h3["roles"]) for x in ["총무부장", "부회장", "교수님", "대의원"])
+                  and h3["label"] and h3["perm"] and h3["createBtn"].strip() == "📨 초대장 + 6자리 번호 만들기"
+                  and h3["localNote"] is False and "회장님 로그인 · 연결" not in h3["makerText"]
+                  and h3["makerFirst"] is True and h3["list"] == ["482910"]
+                  and h3["joinState"] == "joined" and "sajo2210@gmail.com님, 시작됐어요" in h3["joinText"]
+                  and "회장 (관리자)" in h3["joinText"] and "로컬크리에이터학생회" in h3["joinText"]
+                  and h3["anonDelta"] == before["anon"] and h3["signOutDelta"] == before["signOut"]
+                  and h3["getDocDelta"] > before["getDoc"], h3)
+
+            # 회장이 새로고침 직후 ④ 설정 첫 화면에서 바로 승인번호를 만들 수 있는지 — 같은 화면에서 '서기' 직위로 번호 생성 (실제 PC 사진 신고 동선)
+            h3b = ph.evaluate("""() => { const card = document.getElementById('inviteMakerCard'); const r = card ? card.getBoundingClientRect() : null;
+              const join = document.getElementById('pinJoinCard');
+              return {top: r ? Math.round(r.top) : null, h: r ? Math.round(r.height) : null,
+                joinBelow: !!(card && join && (card.compareDocumentPosition(join) & Node.DOCUMENT_POSITION_FOLLOWING)),
+                overflow: document.documentElement.scrollWidth - window.innerWidth}; }""")
+            check("H3b v1.3.0 사진과 같은 순서: ④ 설정 맨 위 [📨 초대장 만들기] 카드(폼 펼침) → 바로 아래 [✅ sajo2210@gmail.com님, 시작됐어요] 카드 · 390px 가로 넘침 0",
+                  h3b["top"] is not None and h3b["top"] >= 0 and h3b["top"] < 260 and h3b["h"] > 260 and h3b["joinBelow"] and h3b["overflow"] <= 1, h3b)
+
+            # 대표 스크린샷: v1.3.1 390 다크 — 회장 초대장 카드(폼 펼침) + 바로 아래 시작됐어요 카드 + 접힌 고급 설정
+            ph.evaluate("window.scrollTo(0, 0)")
+            ph.wait_for_timeout(2600)
+            ph.screenshot(path=str(SHOT_ADMIN), full_page=False)
+            check("H4 스크린샷 pwa_council_v131_admin_invite_390_dark.png 저장 (새로고침 복원 직후 회장 초대장 카드 폼 펼침 + 시작됐어요 카드)",
+                  SHOT_ADMIN.exists() and SHOT_ADMIN.stat().st_size > 12000, SHOT_ADMIN.stat().st_size if SHOT_ADMIN.exists() else 0)
+
+            # 로그아웃 상태(설정 유지)로 돌아간 뒤 같은 버튼 동선 재확인
+            ph.evaluate("App.collabSignOut()")
+            ph.wait_for_timeout(700)
+            ph.evaluate("window.scrollTo(0, 0)")
+            ph.wait_for_timeout(300)
+            h5a = ph.evaluate("""() => { const note = document.getElementById('pinInviteLocalNote'); const c = Council.collab.state;
+              return {uid: c.uid, status: c.status, btn: !!document.getElementById('btnOpenAdminConnect'), chips: document.querySelectorAll('#pinInviteChips [data-pin-role]').length,
+                note: note ? note.textContent : '', noteState: note && note.dataset ? note.dataset.state : '',
+                joinState: (document.getElementById('pinJoinCard') || {dataset:{}}).dataset.state || ''}; }""")
+            ph.click("#btnOpenAdminConnect")
+            ph.wait_for_timeout(700)
+            h5 = ph.evaluate("""() => { const adv = document.getElementById('foldAdvanced'), col = document.getElementById('foldCollab');
+              const r = col ? col.getBoundingClientRect() : null; const sum = col ? col.querySelector('summary') : null; const ae = document.activeElement;
+              return {adv: adv ? adv.open : null, col: col ? col.open : null, y: Math.round(window.scrollY), colTop: r ? Math.round(r.top) : null,
+                focusIsSummary: !!(ae && sum && (ae === sum || sum.contains(ae))), cfgVis: !!(document.getElementById('collabConfigInput') && document.getElementById('collabConfigInput').getClientRects().length > 0)}; }""")
+            check("H5 로그아웃 상태('로그인이 필요합니다')에서도 [⚙️ 회장님 로그인 · 연결 열기] 클릭 → 로그인 안내 카드로 복귀 · #foldAdvanced·#foldCollab 모두 open · ☁️ 팀 공유로 scrollIntoView + summary 포커스",
+                  h5a["uid"] == "" and h5a["status"] == "need_login" and h5a["btn"] is True and h5a["chips"] == 0 and h5a["joinState"] == "join"
+                  and h5a["noteState"] == "local" and "먼저 아래 [회장님 로그인 · 연결]에서 로그인하시면 승인번호를 만들 수 있어요" in h5a["note"]
+                  and h5["adv"] is True and h5["col"] is True and h5["y"] > 0 and h5["colTop"] is not None and -4 <= h5["colTop"] <= 200
+                  and h5["focusIsSummary"] and h5["cfgVis"] is True, (h5a, h5))
+        except Exception:
+            check("H 그룹 예외 없이 실행", False, traceback.format_exc()[-900:])
+        ctx_h.close()
+
+        # =====================================================================
         # G. 콘솔·페이지 오류 · 스크린샷
         # =====================================================================
         print("\n[G] 콘솔·페이지 오류")
         check("G1 콘솔 오류 0건(모든 컨텍스트 합계)", len(console_errors) == 0, console_errors[:6])
         check("G2 페이지 오류(uncaught) 0건(모든 컨텍스트 합계)", len(page_errors) == 0, page_errors[:6])
-        check("G3 대표 스크린샷 2장 저장(받는 분 승인번호 카드 · 회장 초대장 카드 + 접힌 고급 설정)",
-              SHOT_JOIN.exists() and SHOT_JOIN.stat().st_size > 12000 and SHOT_INVITE.exists() and SHOT_INVITE.stat().st_size > 12000,
-              (SHOT_JOIN.stat().st_size if SHOT_JOIN.exists() else 0, SHOT_INVITE.stat().st_size if SHOT_INVITE.exists() else 0))
+        check("G3 대표 스크린샷 3장 저장(받는 분 승인번호 카드 · 회장 초대장 카드 + 접힌 고급 설정 · v1.3.1 새로고침 복원 직후 회장 초대장 카드)",
+              SHOT_JOIN.exists() and SHOT_JOIN.stat().st_size > 12000 and SHOT_INVITE.exists() and SHOT_INVITE.stat().st_size > 12000
+              and SHOT_ADMIN.exists() and SHOT_ADMIN.stat().st_size > 12000,
+              (SHOT_JOIN.stat().st_size if SHOT_JOIN.exists() else 0, SHOT_INVITE.stat().st_size if SHOT_INVITE.exists() else 0, SHOT_ADMIN.stat().st_size if SHOT_ADMIN.exists() else 0))
 
         browser.close()
     srv.shutdown()
