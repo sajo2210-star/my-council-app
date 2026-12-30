@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""학생회 자동화 v1.3.1 — Playwright 헤드리스 전수 검증 (verify_v130_pin.py · v1.3.0 검증 + v1.3.1 핫픽스 재현 케이스 H 추가)
+"""학생회 자동화 v1.3.2 — Playwright 헤드리스 전수 검증 (verify_v130_pin.py · v1.3.0 검증 + v1.3.1 핫픽스 H + v1.3.2 읽기 전용 권한 배지 케이스 V 추가)
 
 검증 범위
-  A. 부팅·버전(v1.3.1)·맨 위 [🔑 승인번호로 시작하기] 카드 — 내 이름 + 승인번호 6자리(inputmode=numeric·maxlength=6·숫자만) + [시작하기]
+  A. 부팅·버전(v1.3.2)·맨 위 [🔑 승인번호로 시작하기] 카드 — 내 이름 + 승인번호 6자리(inputmode=numeric·maxlength=6·숫자만) + [시작하기]
      · 기본 접힘 [⚙️ 고급 설정 (회장님·개발자용)] · 이메일/비밀번호 칸 기본 숨김 · 형식/미연결 안내
   B. 회장 [📨 초대장 만들기] — 직위 칩(admin·pending 제외) + 직접 입력 + 권한 선택(4종, 칩 선택 시 자동) +
      6자리 숫자 승인번호 생성·카톡 초대장 문구 복사·활성 목록 [복사][취소]·admin/승인대기 이름 차단
@@ -20,13 +20,21 @@
   H. v1.3.1 핫픽스 — 로그아웃 상태 [⚙️ 회장님 로그인 · 연결 열기] → #foldAdvanced·#foldCollab open + ☁️ 팀 공유로 scrollIntoView·포커스 ·
      이메일 회장(sajo2210@gmail.com) 로그인 → 새로고침(세션 자동 복원) 직후 [📨 초대장 만들기] 카드가 즉시 직위 칩·입력칸·권한·
      [📨 초대장 + 6자리 번호 만들기] 실제 폼으로 전환(로그인 안내로 되돌아가지 않음) · [✅ 시작됐어요 · 회장 (관리자)] 카드와 모순 없음
-  G. 390 다크/라이트 · 1280 넘침 0 · 콘솔/페이지 오류 0 · 대표 스크린샷 3장
+  V. v1.3.2 읽기 전용(viewer) 권한 배지 — 회장비서(viewer·canAudit:false) 승인번호 입장 후 members 전체 목록 구독 0회 ·
+     상태 online 유지 · 헤더 칩 🟢 실시간 동기화 중 · resubscribeData() 후에도 members 목록 구독 0 ·
+     members 목록에서만 permission-denied 가 나도 상태 유지(방어) · 다른 컬렉션 권한 오류는 🔴 표시 ·
+     회장·대의원은 members 목록 구독 · 역할 변경(viewer→대의원) 시 재구독 / 대의원→viewer 시 해제
+  V11~V17. 회장 화면 👥 팀원 관리 카드(📨 초대장 만들기 바로 아래) · 회장비서(viewer) 직책+권한 한 번에 변경 → updateDoc payload 정확 ·
+     새 직책 '홍보간사' 자동 추가+org.rolePresets 동기화 · 회장 본인 강등 차단 · 상대방 기기 실시간 반영(subscribeMember)
+  G. 390 다크/라이트 · 1280 넘침 0 · 콘솔/페이지 오류 0 · 대표 스크린샷 5장(회장비서 온라인 화면·팀원 관리 카드 포함)
 
 실행:  work/pw work/my-council-app/verify_v130_pin.py
-산출:  tool-results/pwa_council_v131_pin_results.json
-       tool-results/pwa_council_v131_pin_join_390_dark.png
-       tool-results/pwa_council_v131_pin_invite_390_dark.png
-       tool-results/pwa_council_v131_admin_invite_390_dark.png
+산출:  tool-results/pwa_council_v132_pin_results.json
+       tool-results/pwa_council_v132_pin_join_390_dark.png
+       tool-results/pwa_council_v132_pin_invite_390_dark.png
+       tool-results/pwa_council_v132_admin_invite_390_dark.png
+       tool-results/pwa_council_v132_viewer_online_390_dark.png
+       tool-results/pwa_council_v132_team_manage_390_dark.png
 """
 import base64
 import functools
@@ -47,10 +55,12 @@ OUT = WS / "tool-results"
 OUT.mkdir(exist_ok=True)
 
 APP_BASE = "https://sajo2210-star.github.io/my-council-app/"
-SHOT_JOIN = OUT / "pwa_council_v131_pin_join_390_dark.png"
-SHOT_INVITE = OUT / "pwa_council_v131_pin_invite_390_dark.png"
-SHOT_ADMIN = OUT / "pwa_council_v131_admin_invite_390_dark.png"
-RESULT_JSON = OUT / "pwa_council_v131_pin_results.json"
+SHOT_JOIN = OUT / "pwa_council_v132_pin_join_390_dark.png"
+SHOT_INVITE = OUT / "pwa_council_v132_pin_invite_390_dark.png"
+SHOT_ADMIN = OUT / "pwa_council_v132_admin_invite_390_dark.png"
+SHOT_VIEWER = OUT / "pwa_council_v132_viewer_online_390_dark.png"
+SHOT_TEAM = OUT / "pwa_council_v132_team_manage_390_dark.png"
+RESULT_JSON = OUT / "pwa_council_v132_pin_results.json"
 
 RESULTS = []
 
@@ -115,7 +125,7 @@ MOCK_SDK_JS = r"""
   let S = null;
   try { S = JSON.parse(sessionStorage.getItem(SKEY) || 'null'); } catch (e) { S = null; }
   if (!S) {
-    S = { docs: JSON.parse(JSON.stringify(boot.docs || {})), writes: [], authCalls: [], anonUid: boot.anonUid || 'anon-uid-1', currentUid: null, anonDisabled: !!boot.anonDisabled };
+    S = { docs: JSON.parse(JSON.stringify(boot.docs || {})), writes: [], authCalls: [], snaps: [], unsubs: [], denyCols: boot.denyCols || [], denyDocs: boot.denyDocs || [], anonUid: boot.anonUid || 'anon-uid-1', currentUid: null, anonDisabled: !!boot.anonDisabled };
   }
   if (boot.anonDisabled) S.anonDisabled = true;
   const saveS = () => { try { sessionStorage.setItem(SKEY, JSON.stringify(S)); } catch (e) {} };
@@ -131,6 +141,44 @@ MOCK_SDK_JS = r"""
     const ids = Object.keys(S.docs).filter(k => k.indexOf(pre) === 0 && k.slice(pre.length).indexOf('/') < 0);
     return { docs: ids.map(k => ({ id: k.slice(pre.length), data: () => clone(S.docs[k]) })) };
   }
+  /* v1.3.2: 가짜 서버 권한 규칙 — members 컬렉션 목록은 회장(isAdmin)·감사(canAudit)만 읽을 수 있다(실제 firestore.rules 와 동일) */
+  function canListMembersMock(orgId) {
+    const uid = S.currentUid;
+    if (!uid) return false;
+    const m = S.docs['organizations/' + orgId + '/members/' + uid];
+    if (!m) return false;
+    const r = m.role || '';
+    const canon = r === 'admin' ? 'president' : r === 'editor' ? 'treasurer' : r === 'viewer' ? 'professor' : r;
+    const isAdmin = canon === 'president';
+    const canAudit = canon === 'president' || canon === 'delegate' || r === 'treasurer'
+      || ((r === 'editor' || r === 'viewer') && m.canAudit === true);
+    return isAdmin || canAudit;
+  }
+  function denyFor(ref) {
+    const p = ref.__path;
+    if ((S.denyCols || []).indexOf(p) >= 0 || (S.denyDocs || []).indexOf(p) >= 0) return true;
+    if (ref.__kind === 'col' && /^organizations\/[^/]+\/members$/.test(p)) return !canListMembersMock(p.split('/')[1]);
+    return false;
+  }
+  function deliver(ref, cb, errCb) {
+    const p = ref.__path;
+    if (denyFor(ref)) {
+      const err = new Error('Missing or insufficient permissions.');
+      err.code = 'permission-denied';
+      if (errCb) errCb(err);
+      return;
+    }
+    if (ref.__kind === 'doc') cb(snapDoc(p)); else cb(snapCol(p));
+  }
+  window.__mockListeners = window.__mockListeners || {};
+  window.__mockPush = function(path) {
+    const list = (window.__mockListeners[path] || []).slice();
+    list.forEach(l => { if (!l.removed) { try { deliver(l.ref, l.cb, l.errCb); } catch (e) {} } });
+    return list.length;
+  };
+  window.__mockActiveListeners = function(path) {
+    return (window.__mockListeners[path] || []).filter(l => !l.removed).length;
+  };
   const auth = { currentUser: null };
   if (S.currentUid) {
     if (String(S.currentUid).indexOf('email-') === 0) { auth.currentUser = { uid: S.currentUid, email: S.currentUid.slice(6), isAnonymous: false, displayName: '' }; }
@@ -165,13 +213,16 @@ MOCK_SDK_JS = r"""
       else S.docs[ref.__path] = clone(data);
       saveS(); return true;
     },
-    updateDoc: async (ref, patch) => { S.writes.push({ path: ref.__path, data: clone(patch), merge: true }); S.docs[ref.__path] = Object.assign({}, S.docs[ref.__path] || {}, clone(patch)); saveS(); },
+    updateDoc: async (ref, patch) => { S.writes.push({ path: ref.__path, data: clone(patch), merge: true, update: true }); S.docs[ref.__path] = Object.assign({}, S.docs[ref.__path] || {}, clone(patch)); saveS(); },
     deleteDoc: async (ref) => { delete S.docs[ref.__path]; saveS(); },
     getDocs: async (colRef) => snapCol(colRef.__path),
     onSnapshot: (ref, cb, errCb) => {
       const p = ref.__path;
-      setTimeout(() => { try { if (ref.__kind === 'doc') cb(snapDoc(p)); else cb(snapCol(p)); } catch (e) {} }, 0);
-      return () => {};
+      S.snaps.push({ kind: ref.__kind, path: p });
+      const rec = { ref, cb, errCb, removed: false };
+      (window.__mockListeners[p] = window.__mockListeners[p] || []).push(rec);
+      setTimeout(() => { if (!rec.removed) { try { deliver(ref, cb, errCb); } catch (e) {} } }, 0);
+      return () => { if (!rec.removed) { rec.removed = true; S.unsubs.push(p); } };
     }
   };
   window.__COUNCIL_FB_SDK__ = sdk;
@@ -208,8 +259,37 @@ def base_mock_docs():
     }
 
 
-def mock_script(docs, anon_disabled=False):
-    init = {"docs": docs, "anonUid": "anon-uid-1", "anonDisabled": anon_disabled}
+# v1.3.2 재현용 — 회장비서(viewer·canAudit:false) 승인번호 + 커스텀 직위 rolePresets + 샘플 3건 클라우드 데이터
+SAMPLE_STATE = json.loads((ROOT / "presets" / "sample_2026_masked.json").read_text(encoding="utf-8"))["state"]
+CHAIRSEC_PRESET = {"key": "r_chairsec", "label": "회장비서", "permissionRole": "viewer", "canAudit": False, "maskSensitive": False, "builtin": False}
+BASE_PRESETS = [
+    {"key": "admin", "label": "회장", "permissionRole": "editor", "canAudit": True, "maskSensitive": False, "builtin": True},
+    {"key": "editor", "label": "총무부장", "permissionRole": "editor", "canAudit": True, "maskSensitive": False, "builtin": True},
+    {"key": "vice_president", "label": "부회장", "permissionRole": "viewer", "canAudit": False, "maskSensitive": False, "builtin": True},
+    {"key": "viewer", "label": "교수님", "permissionRole": "viewer", "canAudit": False, "maskSensitive": True, "builtin": True},
+    {"key": "delegate", "label": "대의원", "permissionRole": "viewer", "canAudit": True, "maskSensitive": False, "builtin": True},
+    {"key": "pending", "label": "승인대기", "permissionRole": "pending", "canAudit": False, "maskSensitive": False, "builtin": True},
+]
+
+
+def viewer_mock_docs():
+    d = base_mock_docs()
+    d["organizations/demo-team"] = {"name": "로컬크리에이터학생회", "createdBy": "email-admin@example.com", "inviteCode": "ABC123", "rolePresets": BASE_PRESETS + [dict(CHAIRSEC_PRESET)]}
+    d["organizations/demo-team/invites/770033"] = {
+        "code": "770033", "role": "viewer", "roleLabel": "회장비서", "presetKey": "r_chairsec",
+        "canAudit": False, "maskSensitive": False, "createdBy": "email-admin@example.com", "createdAt": "2026-12-30 21:40", "active": True,
+    }
+    for col in ("events", "docs", "receipts", "ledger"):
+        for it in SAMPLE_STATE.get(col, []):
+            d["organizations/demo-team/%s/%s" % (col, it["id"])] = it
+    d["organizations/demo-team/meta/settings"] = {"bankBalance": 2088646, "taskDone": SAMPLE_STATE.get("taskDone", {}), "budgetPlan": {"carryover": 0, "headcounts": {}, "allocations": {}}}
+    d["organizations/demo-team/members/u-admin"] = {"role": "admin", "roleLabel": "회장", "presetKey": "admin", "canAudit": True, "maskSensitive": False, "displayName": "최회장", "email": "admin@example.com", "status": "active"}
+    d["organizations/demo-team/members/u-sec2"] = {"role": "viewer", "roleLabel": "회장비서", "presetKey": "r_chairsec", "canAudit": False, "maskSensitive": False, "displayName": "한비서", "status": "active"}
+    return d
+
+
+def mock_script(docs, anon_disabled=False, deny_cols=None, deny_docs=None, anon_uid="anon-uid-1"):
+    init = {"docs": docs, "anonUid": anon_uid, "anonDisabled": anon_disabled, "denyCols": list(deny_cols or []), "denyDocs": list(deny_docs or [])}
     return "window.__MOCK_INIT__ = " + json.dumps(init, ensure_ascii=False) + ";\n" + MOCK_SDK_JS
 
 
@@ -266,20 +346,20 @@ def main():
         # =====================================================================
         # A. 부팅 · 버전 · [🔑 승인번호로 시작하기] 카드 (로컬 첫 화면)
         # =====================================================================
-        print("\n[A] 부팅 · 버전(v1.3.1) · 맨 위 [🔑 승인번호로 시작하기] 카드 · 기본 접힘")
+        print("\n[A] 부팅 · 버전(v1.3.2) · 맨 위 [🔑 승인번호로 시작하기] 카드 · 기본 접힘")
         ctx_a = new_ctx(browser)
         pa = ctx_a.new_page()
         attach(pa, "A:")
         try:
             boot(pa)
-            check("A1 타이틀·#version v1.3.1·Council.version v1.3.1·푸터 버전 v1.3.1",
-                  "학생회 자동화" in pa.title() and pa.locator("#version").inner_text().strip() == "v1.3.1"
-                  and pa.evaluate("Council.version") == "v1.3.1" and pa.locator("#footerVersion").inner_text().strip() == "v1.3.1",
+            check("A1 타이틀·#version v1.3.2·Council.version v1.3.2·푸터 버전 v1.3.2",
+                  "학생회 자동화" in pa.title() and pa.locator("#version").inner_text().strip() == "v1.3.2"
+                  and pa.evaluate("Council.version") == "v1.3.2" and pa.locator("#footerVersion").inner_text().strip() == "v1.3.2",
                   (pa.title(), pa.locator("#version").inner_text(), pa.locator("#footerVersion").inner_text()))
             sw_txt = (ROOT / "sw.js").read_text(encoding="utf-8")
             app_txt = (ROOT / "app.js").read_text(encoding="utf-8")
-            check("A2 sw.js CACHE_NAME = my-council-app-v1.3.1 · app.js APP_VERSION v1.3.1 · signInAnonymously·joinedVia:'pin' 구현",
-                  'CACHE_NAME = "my-council-app-v1.3.1"' in sw_txt and "const APP_VERSION = 'v1.3.1'" in app_txt
+            check("A2 sw.js CACHE_NAME = my-council-app-v1.3.2 · app.js APP_VERSION v1.3.2 · signInAnonymously·joinedVia:'pin' 구현",
+                  'CACHE_NAME = "my-council-app-v1.3.2"' in sw_txt and "const APP_VERSION = 'v1.3.2'" in app_txt
                   and "signInAnonymously" in app_txt and "joinedVia: 'pin'" in app_txt and "joinedVia:'pin'" in app_txt.replace(" ", ""),
                   sw_txt[:120])
             onboard_default(pa)
@@ -1168,16 +1248,386 @@ def main():
             check("H 그룹 예외 없이 실행", False, traceback.format_exc()[-900:])
         ctx_h.close()
 
+
+        # =====================================================================
+        # V. v1.3.2 읽기 전용(viewer) 권한 배지 — 회장비서(viewer·canAudit:false) 온라인 유지 · members 목록 구독 0
+        # =====================================================================
+        print("\n[V] v1.3.2 회장비서(viewer·canAudit:false) 승인번호 입장 — members 전체 목록 구독 0 · 상태 🟢 실시간 동기화 중 유지")
+        ctx_v = new_ctx(browser)
+        ctx_v.add_init_script(mock_script(viewer_mock_docs()))
+        pv2 = ctx_v.new_page()
+        attach(pv2, "V:")
+        try:
+            pv2.goto(local_url(pin_link("770033")), wait_until="load")
+            pv2.wait_for_function("() => window.__councilReady === true", timeout=8000)
+            pv2.wait_for_timeout(700)
+            pv2.fill("#pinJoinName", "한비서")
+            pv2.click("#btnPinJoin")
+            pv2.wait_for_timeout(1600)
+            v1 = pv2.evaluate("""() => { const c = Council.collab.state; const S = window.__mockStore;
+              const chip = document.getElementById('topSync');
+              const mem = (S.snaps || []).filter(x => x.kind === 'col' && x.path === 'organizations/demo-team/members');
+              const cols = [...new Set((S.snaps || []).filter(x => x.kind === 'col').map(x => x.path.split('/').pop()))];
+              const sum = Council.summarize();
+              return {member: S.docs['organizations/demo-team/members/anon-uid-1'] || {},
+                state: {uid: c.uid, role: c.role, roleLabel: c.roleLabel, presetKey: c.presetKey, canAudit: c.canAudit, maskSensitive: c.maskSensitive,
+                  status: c.status, statusMsg: c.statusMsg, displayName: c.displayName, membersLen: (c.members || []).length},
+                perms: {view: Council.collab.perm('view'), edit: Council.collab.perm('edit'), audit: Council.collab.perm('audit'), admin: Council.collab.perm('admin')},
+                canListMembers: Council.collab.canListMembers(),
+                chipText: chip ? chip.textContent.trim() : '', chipState: chip ? chip.dataset.syncState : '',
+                chipTitle: chip ? (chip.getAttribute('title') || '') : '',
+                membersColSubs: mem.length, colNames: cols,
+                events: Council.state.events.length, docs: Council.state.docs.length, receipts: Council.state.receipts.length, ledger: Council.state.ledger.length,
+                sum: {lateCount: sum.lateCount, lateWarn: sum.lateWarn, budgetTotalAll: sum.budgetTotalAll, closingTotalAll: sum.closingTotalAll, remainingAll: sum.remainingAll},
+                topRemain: (document.getElementById('topRemain') || {}).textContent || '',
+                roBanner: (document.getElementById('roBanner') || {}).textContent || '', roVisible: !!document.getElementById('roBanner'),
+                topMaskHidden: document.getElementById('topMask').classList.contains('hidden'),
+                toast: document.getElementById('toast').textContent,
+                addBtn: [...document.querySelectorAll('#view button')].some(b => b.textContent.indexOf('새 행사') >= 0)}; }""")
+            m1 = v1["member"]
+            check("V1 회장비서(승인번호 770033) 입장 → members/{uid}: role=viewer·roleLabel=회장비서·presetKey=r_chairsec·canAudit=false·maskSensitive=false·joinedVia='pin' · 상태 online·statusMsg '실시간 동기화 중' · 관리자/감사 아님(view/edit/audit=false)",
+                  m1.get("role") == "viewer" and m1.get("roleLabel") == "회장비서" and m1.get("presetKey") == "r_chairsec"
+                  and m1.get("canAudit") is False and m1.get("maskSensitive") is False and m1.get("joinedVia") == "pin" and m1.get("displayName") == "한비서"
+                  and v1["state"]["uid"] == "anon-uid-1" and v1["state"]["role"] == "viewer" and v1["state"]["roleLabel"] == "회장비서"
+                  and v1["state"]["presetKey"] == "r_chairsec" and v1["state"]["canAudit"] is False and v1["state"]["maskSensitive"] is False
+                  and v1["state"]["status"] == "online" and v1["state"]["statusMsg"] == "실시간 동기화 중" and v1["state"]["displayName"] == "한비서"
+                  and v1["perms"] == {"view": True, "edit": False, "audit": False, "admin": False} and v1["canListMembers"] is False, v1)
+            check("V2 헤더 동기화 칩 = '🟢 실시간 동기화 중'(data-sync-state=online) — '🔴 권한 오류' 아님 · title 에 '실시간 동기화 중' · 자동 마스킹 칩 없음(회장비서는 maskSensitive=false)",
+                  v1["chipText"] == "🟢 실시간 동기화 중" and v1["chipState"] == "online" and "권한 오류" not in v1["chipText"]
+                  and "실시간 동기화 중" in v1["chipTitle"] and "권한 오류" not in v1["chipTitle"]
+                  and v1["topMaskHidden"] is True, v1)
+            check("V3 members 전체 컬렉션(onSnapshot organizations/demo-team/members) 구독 0회 — 구독한 컬렉션: events·docs·receipts·ledger·auditLogs 등만 · state.members 비어 있음",
+                  v1["membersColSubs"] == 0 and v1["state"]["membersLen"] == 0
+                  and "members" not in v1["colNames"] and all(x in v1["colNames"] for x in ["events", "docs", "receipts", "ledger", "auditLogs"]), v1["colNames"])
+            check("V4 읽기 전용 회장비서도 행사 3건·기한 미준수 2건·예산 1,791,000·지출 1,436,500·남은 예산 354,500원 정상 표시(실사용 사진과 같은 수치)",
+                  v1["events"] == 3 and v1["docs"] == 13 and v1["receipts"] == 5 and v1["ledger"] == 40
+                  and v1["sum"] == {"lateCount": 2, "lateWarn": False, "budgetTotalAll": 1791000, "closingTotalAll": 1436500, "remainingAll": 354500}
+                  and v1["topRemain"] == "남은 예산 354,500원", (v1["events"], v1["sum"], v1["topRemain"]))
+
+            # subscribeData() 다시 호출 (resubscribeData) → 여전히 members 목록 구독 0 · 상태 online 유지
+            before_snaps = pv2.evaluate("() => (window.__mockStore.snaps || []).filter(x => x.kind === 'col' && x.path === 'organizations/demo-team/members').length")
+            before_all = pv2.evaluate("() => (window.__mockStore.snaps || []).length")
+            pv2.evaluate("Council.collab.resubscribeData()")
+            pv2.wait_for_timeout(900)
+            v5 = pv2.evaluate("""() => { const c = Council.collab.state; const S = window.__mockStore;
+              const chip = document.getElementById('topSync');
+              const mem = (S.snaps || []).filter(x => x.kind === 'col' && x.path === 'organizations/demo-team/members');
+              const activeMembersL = window.__mockActiveListeners('organizations/demo-team/members');
+              return {membersColSubs: mem.length, snapsTotal: (S.snaps || []).length, activeMembersL,
+                status: c.status, statusMsg: c.statusMsg, chipText: chip ? chip.textContent.trim() : '', chipState: chip ? chip.dataset.syncState : '',
+                events: Council.state.events.length, remainingAll: Council.summarize().remainingAll,
+                snapPaths: (S.snaps || []).slice(-12).map(x => x.path)}; }""")
+            check("V5 subscribeData() 재호출(Council.collab.resubscribeData) 뒤에도 members 전체 컬렉션 구독 0회(추가 구독 없음·활성 리스너 0) · 상태 online·칩 '🟢 실시간 동기화 중' 유지 · 행사 3건·남은 예산 354,500원 그대로",
+                  before_snaps == 0 and v5["membersColSubs"] == 0 and v5["snapsTotal"] > before_all and v5["activeMembersL"] == 0
+                  and v5["status"] == "online" and v5["statusMsg"] == "실시간 동기화 중"
+                  and v5["chipText"] == "🟢 실시간 동기화 중" and v5["chipState"] == "online"
+                  and v5["events"] == 3 and v5["remainingAll"] == 354500, (before_snaps, v5))
+
+            # 대표 스크린샷: pwa_council_v132_viewer_online_390_dark.png
+            pv2.click("#tabs button[data-tab='events']")
+            pv2.wait_for_timeout(400)
+            v6a = pv2.evaluate("""() => ({ro: !!document.getElementById('roBanner'), roText: (document.getElementById('roBanner') || {}).textContent || '',
+              add: [...document.querySelectorAll('#view button')].some(b => b.textContent.indexOf('새 행사') >= 0),
+              cards: document.querySelectorAll('.event-card').length, topRemain: (document.getElementById('topRemain') || {}).textContent || '',
+              chipText: document.getElementById('topSync').textContent.trim()})""")
+            check("V6a 회장비서 행사 화면: 읽기 전용 배너 '읽기 전용 화면 (회장비서)' · 새 행사 버튼 없음 · 행사 카드 3개 · 헤더 '남은 예산 354,500원'·칩 '🟢 실시간 동기화 중'",
+                  v6a["ro"] and "읽기 전용 화면 (회장비서)" in v6a["roText"] and v6a["add"] is False and v6a["cards"] == 3
+                  and v6a["topRemain"] == "남은 예산 354,500원" and v6a["chipText"] == "🟢 실시간 동기화 중", v6a)
+            pv2.evaluate("window.scrollTo(0, 0)")
+            pv2.wait_for_timeout(2600)
+            ov_v = pv2.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+            pv2.screenshot(path=str(SHOT_VIEWER), full_page=False)
+            check("V6b 스크린샷 pwa_council_v132_viewer_online_390_dark.png 저장 (회장비서 읽기 전용 화면 + 헤더 🟢 실시간 동기화 중 + 행사 3건·남은 예산 354,500원) · 390px 가로 넘침 0 · 다크",
+                  SHOT_VIEWER.exists() and SHOT_VIEWER.stat().st_size > 12000 and ov_v <= 1
+                  and pv2.evaluate("document.documentElement.getAttribute('data-theme')") == "dark",
+                  (SHOT_VIEWER.stat().st_size if SHOT_VIEWER.exists() else 0, ov_v))
+
+            # 역할 변경: viewer(회장비서) → 대의원(감사) 이면 members 목록 구독 시작 · 다시 viewer 로 돌아오면 해제
+            pv2.evaluate("""() => { const S = window.__mockStore;
+              Object.assign(S.docs['organizations/demo-team/members/anon-uid-1'], {role: 'viewer', roleLabel: '대의원', presetKey: 'delegate', canAudit: true, maskSensitive: false});
+              return window.__mockPush('organizations/demo-team/members/anon-uid-1'); }""")
+            pv2.wait_for_timeout(900)
+            v7 = pv2.evaluate("""() => { const c = Council.collab.state; const S = window.__mockStore;
+              const mem = (S.snaps || []).filter(x => x.kind === 'col' && x.path === 'organizations/demo-team/members');
+              return {canList: Council.collab.canListMembers(), audit: Council.collab.perm('audit'), membersColSubs: mem.length,
+                activeMembersL: window.__mockActiveListeners('organizations/demo-team/members'),
+                membersLen: (c.members || []).length, memberNames: (c.members || []).map(m => m.displayName || m.uid).sort(),
+                status: c.status, chipText: document.getElementById('topSync').textContent.trim()}; }""")
+            check("V7 roleLabel=대의원(viewer·canAudit:true)으로 바뀌면 members 목록 구독 자동 시작 → 회원 3명(최회장·한비서·본인) 로드 · 상태 online 유지 · 칩 🟢",
+                  v7["canList"] is True and v7["audit"] is True and v7["membersColSubs"] == 1 and v7["activeMembersL"] == 1
+                  and v7["membersLen"] == 3 and "최회장" in v7["memberNames"] and v7["memberNames"].count("한비서") == 2
+                  and v7["status"] == "online" and v7["chipText"] == "🟢 실시간 동기화 중", v7)
+            pv2.evaluate("""() => { const S = window.__mockStore;
+              Object.assign(S.docs['organizations/demo-team/members/anon-uid-1'], {role: 'viewer', roleLabel: '회장비서', presetKey: 'r_chairsec', canAudit: false, maskSensitive: false});
+              return window.__mockPush('organizations/demo-team/members/anon-uid-1'); }""")
+            pv2.wait_for_timeout(700)
+            v8 = pv2.evaluate("""() => { const c = Council.collab.state;
+              return {canList: Council.collab.canListMembers(), activeMembersL: window.__mockActiveListeners('organizations/demo-team/members'),
+                status: c.status, chipText: document.getElementById('topSync').textContent.trim(), roleLabel: c.roleLabel}; }""")
+            check("V8 다시 회장비서(viewer·canAudit:false)로 돌아오면 members 목록 구독 자동 해제(활성 리스너 0) · 상태 online 유지 · 칩 🟢",
+                  v8["canList"] is False and v8["activeMembersL"] == 0 and v8["status"] == "online"
+                  and v8["chipText"] == "🟢 실시간 동기화 중" and v8["roleLabel"] == "회장비서", v8)
+        except Exception:
+            check("V 그룹 예외 없이 실행", False, traceback.format_exc()[-900:])
+        ctx_v.close()
+
+        # V9. 방어: 감사 권한(대의원)이 members 목록 구독을 시도했는데 서버가 permission-denied → 상태 🟢 유지 (🔴 권한 오류로 굳지 않음)
+        print("\n[V9] members 목록에서만 permission-denied → 전체 상태 🟢 실시간 동기화 중 유지 (방어)")
+        ctx_v9 = new_ctx(browser)
+        ctx_v9.add_init_script(mock_script(base_mock_docs(), deny_cols=["organizations/demo-team/members"]))
+        pv9 = ctx_v9.new_page()
+        attach(pv9, "V9:")
+        try:
+            pv9.goto(local_url(pin_link("660011")), wait_until="load")
+            pv9.wait_for_function("() => window.__councilReady === true", timeout=8000)
+            pv9.wait_for_timeout(600)
+            pv9.fill("#pinJoinName", "박대의")
+            pv9.click("#btnPinJoin")
+            pv9.wait_for_timeout(1600)
+            v9 = pv9.evaluate("""() => { const c = Council.collab.state; const S = window.__mockStore; const chip = document.getElementById('topSync');
+              const mem = (S.snaps || []).filter(x => x.kind === 'col' && x.path === 'organizations/demo-team/members');
+              return {role: c.role, canAudit: c.canAudit, status: c.status, statusMsg: c.statusMsg,
+                chipText: chip ? chip.textContent.trim() : '', chipState: chip ? chip.dataset.syncState : '',
+                membersColSubs: mem.length, membersLen: (c.members || []).length, toast: document.getElementById('toast').textContent}; }""")
+            check("V9 대의원(canAudit:true)이 members 목록을 구독했지만 서버가 permission-denied → 상태 error 로 덮지 않고 online·칩 '🟢 실시간 동기화 중' 유지 · '권한 오류' 토스트 없음 · members 목록만 빈 상태",
+                  v9["role"] == "viewer" and v9["canAudit"] is True and v9["membersColSubs"] == 1
+                  and v9["status"] == "online" and v9["chipText"] == "🟢 실시간 동기화 중" and v9["chipState"] == "online"
+                  and "권한 오류" not in v9["toast"] and v9["membersLen"] == 0, v9)
+        except Exception:
+            check("V9 그룹 예외 없이 실행", False, traceback.format_exc()[-700:])
+        ctx_v9.close()
+
+        # V10. 방어 범위 확인: members 가 아닌 다른 컬렉션(events)의 실제 permission-denied 는 기존대로 🔴 권한 오류 표시
+        print("\n[V10] members 가 아닌 컬렉션(events)의 permission-denied 는 기존대로 🔴 권한 오류 표시")
+        ctx_v10 = new_ctx(browser)
+        ctx_v10.add_init_script(mock_script(base_mock_docs(), deny_cols=["organizations/demo-team/events"]))
+        pv10 = ctx_v10.new_page()
+        attach(pv10, "V10:")
+        try:
+            pv10.goto(local_url(pin_link("660011")), wait_until="load")
+            pv10.wait_for_function("() => window.__councilReady === true", timeout=8000)
+            pv10.wait_for_timeout(600)
+            pv10.fill("#pinJoinName", "박대의")
+            pv10.click("#btnPinJoin")
+            pv10.wait_for_timeout(1600)
+            v10 = pv10.evaluate("""() => { const c = Council.collab.state; const chip = document.getElementById('topSync');
+              return {status: c.status, statusMsg: c.statusMsg, chipText: chip ? chip.textContent.trim() : '', chipState: chip ? chip.dataset.syncState : ''}; }""")
+            check("V10 events 컬렉션 permission-denied → 상태 error · 칩 '🔴 권한 오류'(data-sync-state=error) · statusMsg '권한 오류 — …'",
+                  v10["status"] == "error" and v10["chipText"] == "🔴 권한 오류" and v10["chipState"] == "error"
+                  and v10["statusMsg"].startswith("권한 오류"), v10)
+        except Exception:
+            check("V10 그룹 예외 없이 실행", False, traceback.format_exc()[-700:])
+        ctx_v10.close()
+
+        # V11~V17. 회장(이메일 로그인) → members 전체 목록 정상 구독 · 👥 팀원 관리 카드 (직책+권한 한 번에 변경 · updateDoc)
+        print("\n[V11~V17] 회장(이메일 로그인) → members 목록 정상 구독 · 👥 팀원 관리 카드 상단 노출 · 회장비서 직책+권한 한 번에 변경(updateDoc) · 본인 강등 차단")
+        ctx_v11 = new_ctx(browser)
+        ctx_v11.add_init_script(mock_script(viewer_mock_docs()))
+        pv11 = ctx_v11.new_page()
+        attach(pv11, "V11:")
+        try:
+            boot(pv11)
+            onboard_default(pv11)
+            pv11.click("#tabs button[data-tab='settings']")
+            pv11.wait_for_timeout(300)
+            pv11.click("#btnOpenAdminConnect")
+            pv11.wait_for_timeout(400)
+            pv11.fill("#collabConfigInput", json.dumps(CFG))
+            pv11.fill("#collabOrgIdInput", "demo-team")
+            pv11.fill("#collabOrgNameInput", "로컬크리에이터학생회")
+            pv11.click("#btnCollabConnect")
+            pv11.wait_for_timeout(900)
+            pv11.fill("#collabEmail", "admin@example.com")
+            pv11.fill("#collabPassword", "secret1")
+            pv11.click("#btnCollabLogin")
+            pv11.wait_for_timeout(1700)
+            v11 = pv11.evaluate("""() => { const c = Council.collab.state; const S = window.__mockStore; const chip = document.getElementById('topSync');
+              const mem = (S.snaps || []).filter(x => x.kind === 'col' && x.path === 'organizations/demo-team/members');
+              return {uid: c.uid, role: c.role, admin: Council.collab.perm('admin'), canList: Council.collab.canListMembers(),
+                status: c.status, chipText: chip ? chip.textContent.trim() : '', membersColSubs: mem.length,
+                membersLen: (c.members || []).length, names: (c.members || []).map(m => m.displayName || m.email || m.uid).sort(),
+                memberRoleSelects: document.querySelectorAll('[data-member-role]').length}; }""")
+            check("V11 회장(admin) → canListMembers true · members 전체 목록 구독 1회 · 회원 3명(회장 본인 admin@example.com·최회장·한비서) 로드 · 상태 online · 칩 🟢 · 팀원 역할 관리 드롭다운 3개",
+                  v11["uid"] == "email-admin@example.com" and v11["role"] == "admin" and v11["admin"] is True and v11["canList"] is True
+                  and v11["membersColSubs"] == 1 and v11["membersLen"] == 3 and v11["names"] == ["admin@example.com", "최회장", "한비서"]
+                  and v11["status"] == "online" and v11["chipText"] == "🟢 실시간 동기화 중" and v11["memberRoleSelects"] == 3, v11)
+
+            # V12. 👥 팀원 관리 카드 — 회장 화면 ④ 설정 상단, 📨 초대장 만들기 바로 아래
+            v12a = pv11.evaluate("""() => { const card = document.getElementById('teamManageCard'); const maker = document.getElementById('inviteMakerCard');
+              const join = document.getElementById('pinJoinCard');
+              const rows = [...document.querySelectorAll('#teamManageCard .tm-row')];
+              const sec = rows.find(r => r.dataset.tmUid === 'u-sec2') || null;
+              const self = rows.find(r => r.dataset.tmUid === 'email-admin@example.com') || null;
+              const sel = sec ? sec.querySelector('[data-tm-perm]') : null;
+              return {exists: !!card, title: card ? card.querySelector('.hero-title').textContent.trim() : '',
+                afterMaker: !!(maker && card && maker.nextElementSibling === card),
+                beforeJoin: !!(card && join && (card.compareDocumentPosition(join) & Node.DOCUMENT_POSITION_FOLLOWING)),
+                makerFirst: !!(maker && document.getElementById('view').firstElementChild === maker),
+                makeTop: maker ? Math.round(maker.getBoundingClientRect().top) : null,
+                cardTop: card ? Math.round(card.getBoundingClientRect().top) : null,
+                rows: rows.map(r => r.dataset.tmUid).sort(),
+                secName: sec ? sec.querySelector('.tm-name').textContent.trim() : '',
+                secBadge: sec ? (sec.querySelector('.badge') || {}).textContent || '' : '',
+                secLabel: sec ? sec.querySelector('[data-tm-label]').value : '',
+                secPerm: sec ? sec.querySelector('[data-tm-perm]').value : '',
+                secPermOpts: sel ? [...sel.options].map(o => o.textContent) : [],
+                secSaveBtn: sec ? sec.querySelector('[data-tm-save]').textContent.trim() : '',
+                selfPermDisabled: self ? self.querySelector('[data-tm-perm]').disabled : null,
+                selfLabelReadonly: self ? self.querySelector('[data-tm-label]').readOnly : null,
+                selfBadge: self ? self.querySelector('.badge').textContent.trim() : '',
+                hasDatalist: !!document.getElementById('teamRolePresetList'),
+                datalist: [...document.querySelectorAll('#teamRolePresetList option')].map(o => o.value),
+                overflow: document.documentElement.scrollWidth - window.innerWidth}; }""")
+            check("V12 👥 팀원 관리 카드가 회장 화면 ④ 설정 상단 — #inviteMakerCard 바로 아래(#inviteMakerCard.nextElementSibling)·#pinJoinCard 위 · 제목 '👥 팀원 관리' · 실제 폼 유지(inviteMakerCard 첫 카드) · 390px 넘침 0",
+                  v12a["exists"] and v12a["title"] == "👥 팀원 관리" and v12a["afterMaker"] and v12a["beforeJoin"] and v12a["makerFirst"]
+                  and v12a["cardTop"] is not None and v12a["cardTop"] > v12a["makeTop"] and v12a["cardTop"] < 1100
+                  and v12a["overflow"] <= 1, v12a)
+            check("V12b 팀원 행: 이름 + 현재 직책 배지 · 직책 입력(rolePresets datalist) + 권한 5종 선택(편집 가능(총무급)·열람·의견·감사(대의원급)·열람·의견(부회장급)·열람·자동 마스킹(교수님급)·회장(관리자)) + [변경] 버튼 1개 · 회장비서(한비서) 현재 값 직책 '회장비서'·권한 'viewer'",
+                  v12a["rows"] == ["email-admin@example.com", "u-admin", "u-sec2"]
+                  and v12a["secName"] == "한비서" and "회장비서" in v12a["secBadge"] and v12a["secLabel"] == "회장비서" and v12a["secPerm"] == "viewer"
+                  and v12a["secPermOpts"] == ["편집 가능 (총무급)", "열람·의견·감사 (대의원급)", "열람·의견 (부회장급)", "열람·자동 마스킹 (교수님급)", "회장 (관리자)"]
+                  and v12a["secSaveBtn"] == "변경" and v12a["hasDatalist"] and "회장비서" in v12a["datalist"] and "대의원" in v12a["datalist"], v12a)
+            check("V12c 회장 본인 행(email-admin@example.com) 안전장치: 권한 선택 비활성(disabled) · 직책 입력 읽기 전용 · [나] 표시 · '내 권한은 내릴 수 없어요' 안내",
+                  v12a["selfPermDisabled"] is True and v12a["selfLabelReadonly"] is True and "회장" in v12a["selfBadge"], v12a)
+
+            # 대표 스크린샷: pwa_council_v132_team_manage_390_dark.png (👥 팀원 관리 카드가 보이도록 스크롤)
+            pv11.evaluate("() => { const el = document.getElementById('teamManageCard'); if (el) window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.scrollY - 96)); }")
+            pv11.wait_for_timeout(2600)
+            pv11.screenshot(path=str(SHOT_TEAM), full_page=False)
+            check("V12d 스크린샷 pwa_council_v132_team_manage_390_dark.png 저장 (회장 화면: 📨 초대장 만들기 → 👥 팀원 관리 카드)",
+                  SHOT_TEAM.exists() and SHOT_TEAM.stat().st_size > 12000, SHOT_TEAM.stat().st_size if SHOT_TEAM.exists() else 0)
+
+            # V13. 회장비서(viewer)의 권한을 '편집 가능 (총무급)'으로 한 번에 변경 → updateDoc 1회 · payload 정확
+            pv11.select_option('[data-tm-perm="u-sec2"]', "editor")
+            pv11.wait_for_timeout(150)
+            pv11.click('[data-tm-save="u-sec2"]')
+            pv11.wait_for_timeout(800)
+            v13 = pv11.evaluate("""() => { const S = window.__mockStore; const c = Council.collab.state;
+              const ws = S.writes.filter(w => w.path === 'organizations/demo-team/members/u-sec2');
+              const last = ws[ws.length - 1] || null;
+              const sm = (S.docs['organizations/demo-team/members/u-sec2']) || {};
+              const cm = (c.members || []).find(m => m.uid === 'u-sec2') || {};
+              const row = [...document.querySelectorAll('#teamManageCard .tm-row')].find(r => r.dataset.tmUid === 'u-sec2');
+              return {n: ws.length, last, updateDocCount: ws.filter(w => w.update === true).length, setDocCount: ws.filter(w => !w.update).length,
+                doc: {role: sm.role, roleLabel: sm.roleLabel, roleName: sm.roleName, presetKey: sm.presetKey, canAudit: sm.canAudit, maskSensitive: sm.maskSensitive, status: sm.status},
+                cm: {role: cm.role, roleLabel: cm.roleLabel, roleName: cm.roleName, presetKey: cm.presetKey, canAudit: cm.canAudit, maskSensitive: cm.maskSensitive},
+                toast: document.getElementById('toast').textContent,
+                rowPerm: row ? row.querySelector('[data-tm-perm]').value : ''}; }""")
+            exp13 = {"role": "editor", "roleLabel": "회장비서", "roleName": "회장비서", "presetKey": "r_chairsec", "canAudit": True, "maskSensitive": False, "status": "active"}
+            check("V13 회장비서(한비서·u-sec2) 권한을 '편집 가능 (총무급)'으로 [변경] 한 번 → updateDoc 1회(merge) · payload == {role:'editor', roleLabel:'회장비서', roleName:'회장비서', presetKey:'r_chairsec', canAudit:true, maskSensitive:false, status:'active'} · setDoc 0회",
+                  v13["updateDocCount"] == 1 and v13["setDocCount"] == 0 and v13["last"] and v13["last"]["data"] == exp13,
+                  v13)
+            check("V13b 서버 문서·앱 state.members 즉시 반영(role=editor·canAudit=true·maskSensitive=false·presetKey=r_chairsec·roleLabel=회장비서) · 토스트 '한비서님을 [회장비서] · 편집 가능 (총무급)…바꿨어요' · 카드 권한 선택값 editor 로 다시 그려짐",
+                  v13["doc"] == exp13 and v13["cm"] == {k: exp13[k] for k in ("role", "roleLabel", "roleName", "presetKey", "canAudit", "maskSensitive")}
+                  and "한비서님을 [회장비서]" in v13["toast"] and "편집 가능 (총무급)" in v13["toast"] and "바꿨어요" in v13["toast"]
+                  and v13["rowPerm"] == "editor", v13)
+
+            # V14. 직책도 새로 입력('홍보간사') + 권한 '열람·의견·감사 (대의원급)' → 직책+권한 한 번에 · 새 직책 프리셋 자동 추가 + org rolePresets 동기화
+            v14_before = pv11.evaluate("() => (window.__mockStore.writes || []).filter(w => w.path === 'organizations/demo-team/members/u-sec2').length")
+            pv11.fill('[data-tm-label="u-sec2"]', "홍보간사")
+            pv11.select_option('[data-tm-perm="u-sec2"]', "viewer_audit")
+            pv11.wait_for_timeout(150)
+            pv11.click('[data-tm-save="u-sec2"]')
+            pv11.wait_for_timeout(800)
+            v14 = pv11.evaluate("""() => { const S = window.__mockStore; const c = Council.collab.state;
+              const ws = S.writes.filter(w => w.path === 'organizations/demo-team/members/u-sec2');
+              const last = ws[ws.length - 1] || null;
+              const sm = (S.docs['organizations/demo-team/members/u-sec2']) || {};
+              const pr = Council.collab.rolePresets;
+              const custom = pr.find(x => x.label === '홍보간사') || null;
+              const orgWrites = S.writes.filter(w => w.path === 'organizations/demo-team' && w.data && w.data.rolePresets);
+              const lastOrg = orgWrites.length ? orgWrites[orgWrites.length - 1].data.rolePresets : [];
+              const cm = (c.members || []).find(m => m.uid === 'u-sec2') || {};
+              return {last, total: ws.length, custom, cm,
+                orgHasCustom: lastOrg.some(x => x.label === '홍보간사'), orgMerge: orgWrites.length ? orgWrites[orgWrites.length - 1].merge : null,
+                toast: document.getElementById('toast').textContent}; }""")
+            cu = v14["custom"] or {}
+            exp14 = {"role": "viewer", "roleLabel": "홍보간사", "roleName": "홍보간사", "presetKey": cu.get("key", ""), "canAudit": True, "maskSensitive": False, "status": "active"}
+            check("V14 직책을 새 이름 '홍보간사'로 입력 + 권한 '열람·의견·감사 (대의원급)'로 [변경] → updateDoc 1회 추가(payload == {role:'viewer', roleLabel:'홍보간사', roleName:'홍보간사', presetKey:새 직책 key, canAudit:true, maskSensitive:false, status:'active'}) · 새 직책이 rolePresets 자동 추가(viewer·canAudit true) + organizations/{orgId}.rolePresets 동기화(merge)",
+                  v14["total"] == v14_before + 1 and v14["last"] and v14["last"].get("update") is True and cu.get("label") == "홍보간사" and cu.get("permissionRole") == "viewer"
+                  and cu.get("canAudit") is True and cu.get("maskSensitive") is False and cu.get("builtin") is False
+                  and v14["last"]["data"] == exp14 and v14["orgHasCustom"] is True and v14["orgMerge"] is True
+                  and "새 직책" in v14["toast"], (cu, v14))
+            check("V14b 서버 문서·앱 state.members 즉시 반영(role=viewer·roleLabel=홍보간사·canAudit=true·maskSensitive=false·status=active)",
+                  v14["cm"].get("role") == "viewer" and v14["cm"].get("roleLabel") == "홍보간사" and v14["cm"].get("canAudit") is True
+                  and v14["cm"].get("maskSensitive") is False and v14["cm"].get("presetKey") == exp14["presetKey"], v14["cm"])
+
+            # V15. 회장 본인 스스로 강등 차단
+            v15 = pv11.evaluate("""() => { const S = window.__mockStore;
+              const before = S.writes.filter(w => w.path === 'organizations/demo-team/members/email-admin@example.com').length;
+              const sel = document.querySelector('[data-tm-perm="email-admin@example.com"]');
+              const wasDisabled = sel.disabled;
+              sel.disabled = false; sel.value = 'viewer';
+              const btn = document.querySelector('[data-tm-save="email-admin@example.com"]');
+              btn.click();
+              return {before, wasDisabled}; }""")
+            pv11.wait_for_timeout(600)
+            v15b = pv11.evaluate("""() => { const S = window.__mockStore; const c = Council.collab.state;
+              const doc = S.docs['organizations/demo-team/members/email-admin@example.com'] || {};
+              return {after: S.writes.filter(w => w.path === 'organizations/demo-team/members/email-admin@example.com').length,
+                role: doc.role, perm: Council.collab.perm('admin'), stateRole: c.role,
+                toast: document.getElementById('toast').textContent,
+                selVal: document.querySelector('[data-tm-perm="email-admin@example.com"]').value}; }""")
+            check("V15 회장 본인을 스스로 강등 시도(권한 viewer 로 바꿔 [변경]) → 차단: updateDoc 0회 · 회원 문서 role 'admin' 그대로 · 앱 관리자 권한 유지 · 토스트 '회장님 본인은 권한을 내릴 수 없어요…' · 선택값 admin 복귀",
+                  v15["wasDisabled"] is True and v15b["after"] == v15["before"] and v15b["role"] == "admin" and v15b["perm"] is True
+                  and v15b["stateRole"] == "admin" and "본인은 권한을 내릴 수 없어요" in v15b["toast"] and v15b["selVal"] == "admin", (v15, v15b))
+        except Exception:
+            check("V11~V17 그룹 예외 없이 실행", False, traceback.format_exc()[-900:])
+        ctx_v11.close()
+
+        # V16. 상대방 기기(회장비서) 새로고침 없이 실시간 반영 — subscribeMember 가 구독 중인 본인 문서가 바뀌면 즉시 새 직책·권한 적용
+        print("\n[V16] 상대방 기기 실시간 반영 — 회장이 바꾼 직책·권한이 subscribeMember 구독으로 새로고침 없이 적용")
+        ctx_v16 = new_ctx(browser)
+        ctx_v16.add_init_script(mock_script(viewer_mock_docs()))
+        pv16 = ctx_v16.new_page()
+        attach(pv16, "V16:")
+        try:
+            pv16.goto(local_url(pin_link("770033")), wait_until="load")
+            pv16.wait_for_function("() => window.__councilReady === true", timeout=8000)
+            pv16.wait_for_timeout(700)
+            pv16.fill("#pinJoinName", "한비서")
+            pv16.click("#btnPinJoin")
+            pv16.wait_for_timeout(1600)
+            before16 = pv16.evaluate("""() => { const c = Council.collab.state; return {role: c.role, roleLabel: c.roleLabel, canAudit: c.canAudit, edit: Council.collab.perm('edit'), audit: Council.collab.perm('audit'), status: c.status}; }""")
+            # 회장이 u-sec2(한비서와 같은 회장비서 직책)를 '편집 가능 (총무급)'으로 updateDoc 한 것과 같은 서버 문서 변경
+            pv16.evaluate("""() => { const S = window.__mockStore;
+              Object.assign(S.docs['organizations/demo-team/members/anon-uid-1'], {role: 'editor', roleLabel: '회장비서', roleName: '회장비서', presetKey: 'r_chairsec', canAudit: true, maskSensitive: false, status: 'active'});
+              return window.__mockPush('organizations/demo-team/members/anon-uid-1'); }""")
+            pv16.wait_for_timeout(900)
+            after16 = pv16.evaluate("""() => { const c = Council.collab.state;
+              return {role: c.role, roleLabel: c.roleLabel, canAudit: c.canAudit, maskSensitive: c.maskSensitive, edit: Council.collab.perm('edit'), audit: Council.collab.perm('audit'),
+                status: c.status, chipText: document.getElementById('topSync').textContent.trim(),
+                roVisible: !!document.getElementById('roBanner'), toast: document.getElementById('toast').textContent}; }""")
+            check("V16 회장비서가 새로고침 없이(실시간 구독) '편집 가능(총무급)'으로 바뀜 — role=editor·canAudit=true·edit/audit=true · 상태 online·칩 🟢 · 토스트 '[회장비서] 직위가 자동 부여됐어요'",
+                  before16 == {"role": "viewer", "roleLabel": "회장비서", "canAudit": False, "edit": False, "audit": False, "status": "online"}
+                  and after16["role"] == "editor" and after16["roleLabel"] == "회장비서" and after16["canAudit"] is True and after16["maskSensitive"] is False
+                  and after16["edit"] is True and after16["audit"] is True and after16["status"] == "online" and after16["chipText"] == "🟢 실시간 동기화 중"
+                  and "회장비서" in after16["toast"], (before16, after16))
+        except Exception:
+            check("V16 그룹 예외 없이 실행", False, traceback.format_exc()[-700:])
+        ctx_v16.close()
+
+        # V17. 정적 검사 — 소스가 v1.3.2 구현을 담고 있는지
+        v17 = (ROOT / "app.js").read_text(encoding="utf-8")
+        check("V17 app.js v1.3.2 구현: canAuditRole·canListMembers·subscribeMembersList·isCollabPermissionError·membersDeniedSig·syncMembersListSubscription · teamManageCardHTML·saveTeamMember(updateDoc) · members 목록 구독을 forEach 에서 제거",
+              all(x in v17 for x in ["function canAuditRole", "function canListMembers", "function subscribeMembersList", "function isCollabPermissionError",
+                                     "membersDeniedSig", "function syncMembersListSubscription", "function unsubscribeMembersList",
+                                     "function teamManageCardHTML", "async saveTeamMember(uidStr)", "collabRt.sdk.updateDoc(collabRt.sdk.doc(collabRt.db, orgDocPath(c.orgId), 'members', uid), patch)",
+                                     "if (canAdmin() && joined0) html += teamManageCardHTML();"])
+              and "sdk.collection(db, orgDocPath(orgId), 'members')" in v17
+              and "['events','docs','receipts','ledger','audits','org','comments','todos'].forEach(col => {\n    collabRt.dataUnsubs.push(sdk.onSnapshot(sdk.collection(db, orgDocPath(orgId), col), snap => applyRemoteCol(col, snap), onErr));\n  });" in v17)
+
         # =====================================================================
         # G. 콘솔·페이지 오류 · 스크린샷
         # =====================================================================
         print("\n[G] 콘솔·페이지 오류")
         check("G1 콘솔 오류 0건(모든 컨텍스트 합계)", len(console_errors) == 0, console_errors[:6])
         check("G2 페이지 오류(uncaught) 0건(모든 컨텍스트 합계)", len(page_errors) == 0, page_errors[:6])
-        check("G3 대표 스크린샷 3장 저장(받는 분 승인번호 카드 · 회장 초대장 카드 + 접힌 고급 설정 · v1.3.1 새로고침 복원 직후 회장 초대장 카드)",
+        check("G3 대표 스크린샷 4장 저장(받는 분 승인번호 카드 · 회장 초대장 카드 + 접힌 고급 설정 · v1.3.1 새로고침 복원 직후 회장 초대장 카드 · v1.3.2 회장비서 온라인 화면)",
               SHOT_JOIN.exists() and SHOT_JOIN.stat().st_size > 12000 and SHOT_INVITE.exists() and SHOT_INVITE.stat().st_size > 12000
-              and SHOT_ADMIN.exists() and SHOT_ADMIN.stat().st_size > 12000,
-              (SHOT_JOIN.stat().st_size if SHOT_JOIN.exists() else 0, SHOT_INVITE.stat().st_size if SHOT_INVITE.exists() else 0, SHOT_ADMIN.stat().st_size if SHOT_ADMIN.exists() else 0))
+              and SHOT_ADMIN.exists() and SHOT_ADMIN.stat().st_size > 12000 and SHOT_VIEWER.exists() and SHOT_VIEWER.stat().st_size > 12000,
+              (SHOT_JOIN.stat().st_size if SHOT_JOIN.exists() else 0, SHOT_INVITE.stat().st_size if SHOT_INVITE.exists() else 0,
+               SHOT_ADMIN.stat().st_size if SHOT_ADMIN.exists() else 0, SHOT_VIEWER.stat().st_size if SHOT_VIEWER.exists() else 0))
 
         browser.close()
     srv.shutdown()

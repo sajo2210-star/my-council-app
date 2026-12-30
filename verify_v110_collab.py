@@ -85,7 +85,7 @@ def main():
         # ================= A. 부팅 · 로컬 전용 유지 =================
         print("\n[A] 부팅 · 로컬 전용 모드 유지")
         try:
-            check("A1 타이틀·하단 버전 v1.3.1", "학생회 자동화" in page.title() and page.locator("#version").inner_text().strip() == "v1.3.1")
+            check("A1 타이틀·하단 버전 v1.3.2", "학생회 자동화" in page.title() and page.locator("#version").inner_text().strip() == "v1.3.2")
             page.click("#btnOnboardDefault"); page.wait_for_timeout(250)
             chip = page.evaluate("({t: document.getElementById('topSync').textContent, s: document.getElementById('topSync').dataset.syncState, r: Council.collab.role})")
             check("A2 헤더 동기화 칩: 💾 로컬 전용 (data-sync-state=local)", chip["s"] == "local" and "로컬 전용" in chip["t"] and chip["r"] == "local", chip)
@@ -114,14 +114,14 @@ def main():
         print("\n[B] ④ 설정 → 팀 공유(Firebase) 카드 · 3단계 가이드")
         try:
             page.evaluate("App.go('settings')"); page.wait_for_timeout(200)
-            # v1.3.1: 팀 공유 카드는 [⚙️ 고급 설정 (회장님·개발자용)] <details> 안으로 이동 — 먼저 펍쳐서 확인한다
+            # v1.3.2: 팀 공유 카드는 [⚙️ 고급 설정 (회장님·개발자용)] <details> 안으로 이동 — 먼저 펍쳐서 확인한다
             if not page.locator("#foldAdvanced").evaluate("el => el.open"):
                 page.locator("#foldAdvanced > summary").click(); page.wait_for_timeout(200)
             check("B1 설정에 '☁️ 팀 공유 (Firebase · 실시간 · BYO)' 접힘 카드 존재", page.locator("#foldCollab").count() == 1 and "팀 공유" in page.locator("#foldCollab > summary").inner_text())
             open_collab()
             check("B2 팀 공유 카드 열림·상태 배지 '로컬 전용'·역할 배지", page.locator("#collabStatusBadge").is_visible() and "로컬 전용" in page.locator("#collabStatusBadge").inner_text() and "내 역할" in page.locator("#collabRoleBadge").inner_text())
             check("B3 초보자 3단계 가이드 카드 표시", page.locator("#collabGuide").is_visible() and page.locator("#collabGuide .collab-step").count() == 3)
-            # v1.3.1: 3단계 가이드가 <details> 기본 접힘으로 바뀜 — 펼친 뒤 단계 내용을 읽는다
+            # v1.3.2: 3단계 가이드가 <details> 기본 접힘으로 바뀜 — 펼친 뒤 단계 내용을 읽는다
             if not page.locator("#collabGuide").evaluate("el => el.open"):
                 page.locator("#collabGuide > summary").click(); page.wait_for_timeout(200)
             steps = page.locator("#collabGuide .collab-step").all_inner_texts()

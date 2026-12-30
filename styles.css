@@ -416,6 +416,19 @@ html[data-theme="dark"] .card.hero-card{background:linear-gradient(180deg,color-
 .invite-maker-local{font-size:12.5px;color:var(--muted);line-height:1.6;background:var(--bg);border:1px dashed var(--line);border-radius:12px;padding:10px}
 .invite-maker-local.warn{color:var(--amber);border-color:color-mix(in srgb,var(--amber) 45%,transparent);background:var(--amber-bg)}
 .invite-maker-local .btn{margin-left:4px}
+/* ===== v1.3.2 👥 팀원 관리 (회장 화면 상단 · 직책+권한 한 번에 변경) ===== */
+.team-manage-card .tm-row{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px;background:var(--bg)}
+.team-manage-card .tm-name{font-size:15px}
+.team-manage-card .tm-fields{align-items:flex-end;gap:6px}
+.team-manage-card .tm-lab{display:flex;flex-direction:column;gap:3px;font-weight:700;min-width:0;width:100%}
+.team-manage-card .tm-fields .tm-perm-lab{flex:1 1 auto}
+.team-manage-card .tm-lab input,.team-manage-card .tm-lab select{font-size:13px;min-height:42px;width:100%;padding:6px 8px}
+.team-manage-card .tm-fields .btn.tm-save{min-height:42px;padding:8px 16px;flex:0 0 auto}
+.team-manage-card .tm-self-note{margin-top:4px}
+@media (max-width:420px){
+  .team-manage-card .tm-lab input,.team-manage-card .tm-lab select{font-size:12.5px}
+  .team-manage-card .tm-perm-lab select{font-size:12.5px}
+}
 @media (max-width:420px){
   .hero-card .hero-title{font-size:19px}
   .invite-maker-card .pin-label-input,.invite-maker-card select#invitePermSelect,.hero-field input{font-size:16px}

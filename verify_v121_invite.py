@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""학생회 자동화 v1.2.1 — Playwright 헤드리스 전수 검증 (verify_v121_invite.py · v1.3.1 에서도 실행)
+"""학생회 자동화 v1.2.1 — Playwright 헤드리스 전수 검증 (verify_v121_invite.py · v1.3.2 에서도 실행)
 
 검증 범위
-  A. 부팅·버전(v1.3.1)·서비스워커 캐시·기본 테마 다크(default)·다크/라이트 즉시 전환·헤더 토글 라벨/aria-label
+  A. 부팅·버전(v1.3.2)·서비스워커 캐시·기본 테마 다크(default)·다크/라이트 즉시 전환·헤더 토글 라벨/aria-label
      · 소스에 Firebase 키/프로젝트 ID 하드코딩 0
   B. 원클릭 초대 링크 생성: ?join=<orgId>&code=<inviteCode>#cfg=<base64url(JSON)>
      · base64url 왕복 일치 · clipboard 복사(링크 한 줄) · 안내 문구 갱신
@@ -135,7 +135,7 @@ def main():
         # =====================================================================
         # A. 부팅 · 버전 · 기본 다크모드 · 토글 · 소스 하드코딩 0
         # =====================================================================
-        print("\n[A] 부팅 · 버전(v1.3.1) · 기본 테마 다크 · 토글 · 소스 하드코딩 0")
+        print("\n[A] 부팅 · 버전(v1.3.2) · 기본 테마 다크 · 토글 · 소스 하드코딩 0")
         ctx_a = new_ctx(browser, scheme="light")  # OS(브라우저)는 라이트인데 앱 기본은 다크여야 한다
         ctx_a.grant_permissions(["clipboard-read", "clipboard-write"])
         page = ctx_a.new_page()
@@ -144,13 +144,13 @@ def main():
             page.goto(base, wait_until="load")
             page.wait_for_function("() => window.__councilReady === true", timeout=8000)
             page.wait_for_timeout(300)
-            check("A1 타이틀·하단 버전 v1.3.1·Council.version v1.3.1",
-                  "학생회 자동화" in page.title() and page.locator("#version").inner_text().strip() == "v1.3.1"
-                  and page.evaluate("Council.version") == "v1.3.1",
+            check("A1 타이틀·하단 버전 v1.3.2·Council.version v1.3.2",
+                  "학생회 자동화" in page.title() and page.locator("#version").inner_text().strip() == "v1.3.2"
+                  and page.evaluate("Council.version") == "v1.3.2",
                   (page.title(), page.locator("#version").inner_text(), page.evaluate("Council.version")))
             sw_txt = (ROOT / "sw.js").read_text(encoding="utf-8")
-            check("A2 sw.js CACHE_NAME = \"my-council-app-v1.3.1\"",
-                  'CACHE_NAME = "my-council-app-v1.3.1"' in sw_txt, sw_txt[:120])
+            check("A2 sw.js CACHE_NAME = \"my-council-app-v1.3.2\"",
+                  'CACHE_NAME = "my-council-app-v1.3.2"' in sw_txt, sw_txt[:120])
             html_txt = (ROOT / "index.html").read_text(encoding="utf-8")
             check("A3 index.html 기본 테마 = data-theme=\"dark\" (첫 로드부터 다크)",
                   '<html lang="ko" data-theme="dark">' in html_txt, html_txt[:120])

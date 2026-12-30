@@ -1,9 +1,10 @@
-# 학생회 자동화 v1.3.1 — 정적 PWA (학생회 사업·예산·감사 관리 + Firebase 팀 공유)
+# 학생회 자동화 v1.3.2 — 정적 PWA (학생회 사업·예산·감사 관리 + Firebase 팀 공유)
 
 > 정본 근거: `work/student_council_ocr/student_council_automation_blueprint.md`, `work/student_council_ocr/student_council_rules_and_forms.md`
 > 미라클(`@choiuyeong340`)과 의논한 실무 포인트(실수 3가지·아이디어 5가지·2026 사업 3건 역검증)를 규정·K-YOULIFE 필드와 합쳐 넣었다.
 
 **유지비 0원 · 서버 없음 · 로컬 저장(localStorage) 기본 · 규칙팩 JSON 분리 · 오프라인 동작**
+**v1.3.2 수정+추가: ① 읽기 전용(viewer) 권한 오류 배지 수정 — `회장비서`(`viewer`, `canAudit:false`)로 승인번호 입장하면 화면·자료는 모두 정상인데 헤더 동기화 칩만 `🔴 권한 오류`로 표시되던 문제. 원인은 `firebase/firestore.rules` 의 `members/{uid}` 읽기 조건(`본인 || isAdmin || canAudit`)인데 `subscribeData()` 가 모든 역할에 `members` 컬렉션 전체 목록을 구독해 `permission-denied` 가 나고 `onErr → handleCollabError` 가 상태를 `error` 로 덮은 것. 이제 `members` 목록 구독은 `canAdmin() || canAuditRole()`(회장·총무부장·대의원 또는 `canAudit:true`)일 때만 시작하고 일반 열람은 본인 문서(`subscribeMember`)만 구독한다(역할이 viewer↔대의원/회장으로 바뀌면 자동 재구독/해제). `members` 목록에서만 `permission-denied` 가 나면 전체 상태(🟢 실시간 동기화 중)를 `🔴 권한 오류` 로 덮지 않도록 방어(다른 컬렉션의 권한 오류는 기존대로 표시) · ② **`👥 팀원 관리` 카드** — 회장(`canAdmin()`) 화면 ④ 설정 상단 `📨 초대장 만들기` 바로 아래에서 팀원별 **직책(입력·`rolePresets` 목록) + 권한(5종: 편집 가능(총무급)·열람·의견·감사(대의원급)·열람·의견(부회장급)·열람·자동 마스킹(교수님급)·회장(관리자)) + [변경] 버튼 1번** → `organizations/{orgId}/members/{uid}` 를 **`updateDoc` 한 번**으로 `role · roleLabel · roleName · presetKey · canAudit · maskSensitive · status:'active'` 즉시 갱신 → 상대방 기기는 `subscribeMember` 실시간 구독으로 **새로고침 없이 바로** 새 직책·권한 적용 · 없는 직책 이름은 `rolePresets` 에 자동 추가+`organizations/{orgId}.rolePresets` 동기화 · 본인(회장) 스스로 강등/삭제 차단 · `verify_v130_pin.py` 88/88 PASS(신규 V그룹 23항목) · `sw.js CACHE_NAME = my-council-app-v1.3.2` · `firebase/firestore.rules` 규칙 내용은 v1.3.0 그대로**
 **v1.3.1 핫픽스: 새로고침·재방문 뒤 저장된 로그인 세션 자동 복원 — v1.3.0 은 이메일·Google 로그인 회장(`c.uid` 저장·`authMode` '')이 새로고침하면 `init()` 의 자동 재연결 조건(`authMode==='anon' || !c.uid`)에 걸리지 않아 Firebase 가 열리지 않았고, 그 결과 `[✅ sajo2210@gmail.com님, 시작됐어요 · 회장 (관리자)]` 카드와 동시에 `📨 초대장 만들기` 카드가 실제 폼(직위 칩·입력칸·권한·만들기 버튼) 대신 `먼저 아래 [회장님 로그인 · 연결]에서 로그인하시면 승인번호를 만들 수 있어요` 안내로 되돌아갔다. 이제 `configured && config && !sim` 이면 로그인 방식과 무관하게 `startCollabAutoConnect()` 로 세션을 복원하고 auth 복원(uid 확정)·DB 준비 즉시 다시 렌더한다. 복원 중에는 카드에 `🔄 회장님 로그인 세션을 이어서 여는 중이에요…` 표시, 실패·로그아웃 상태에서만 로그인 안내. `[⚙️ 회장님 로그인 · 연결 열기]` 버튼은 `#foldAdvanced`·`#foldCollab` 두 `<details>` 를 모두 펼치고 `☁️ 팀 공유` 섹션으로 `scrollIntoView` + `summary` 포커스(기존 `window.scrollTo(0,0)` 때문에 화면 맨 위로 돌아가 안 열린 것처럼 보이던 문제 수정 · 세션이 끊긴 상태면 다시 연결 시도) · `verify_v130_pin.py` 에 재현 케이스 H(65/65 PASS) · `verify_v130_pin.py`·실서버 스모크 스크립트 버전 기대값 v1.3.1 · `sw.js CACHE_NAME = my-council-app-v1.3.1` · `firebase/firestore.rules` 규칙 내용은 v1.3.0 그대로
 **v1.3.0 추가: 초간단 승인번호 입장 — 받는 분은 `④ 설정` 맨 위 `🔑 승인번호로 시작하기` 카드에서 `[내 이름] + [승인번호 6자리]`만 넣고 `[시작하기]` → Firebase 익명 로그인(`signInAnonymously`) 뒤 `organizations/{orgId}/invites/{pin}` 확인 → `members/{uid}` 즉시 생성(`displayName · role · roleLabel · roleName · presetKey · canAudit · maskSensitive · inviteCode · joinedVia:'pin' · status:'active'`) → **승인 대기 없이 바로 그 직위로 업무 시작**(이메일·비밀번호 없음, 이후 세션 자동 복원) · 회장님은 맨 위 `📨 초대장 만들기` 한 카드(직위 칩/직접 입력 + 권한 4종 자동 선택 + 랜덤 숫자 6자리 승인번호 생성 → `invites/{pin}` 저장 → 카톡 붙여넣기용 초대장 문구 생성·복사 · 활성 목록 `[📋 복사] [취소]` · `admin`/`승인대기` 이름 차단) · **없는 직위 이름을 직접 입력하면 `settings.rolePresets`에 자동 추가 + `organizations/{orgId}.rolePresets` 즉시 동기화 + 초대 칩·⑤ 팀원 역할 관리·역할 미리보기에 바로 노출** · `firebaseConfig`·3단계 가이드·규칙 복사·이메일/Google 로그인·직위 관리·팀원 관리·역할 미리보기는 `⚙️ 고급 설정 (회장님·개발자용)` `<details>` 기본 접힘 안으로 정리 · `firebase/firestore.rules` v1.3.0(숫자 6자리 `^[0-9]{6}$` + 기존 `^[A-Z0-9]{4,12}$` 허용, role 등급·admin 금지·displayName·초대 문서 정확 일치 유지)**
 **v1.2.4 추가: 직위 지정 초대 → 자동 부여(`organizations/{orgId}/invites/{code}` + Firestore 규칙 서버 강제 · `admin` 직위 초대 절대 불가) · 범용 커스텀 직위(Role Preset) 추가·이름 수정·삭제(`settings.rolePresets` → `organizations/{orgId}.rolePresets` 동기화 · 회장은 이름만 수정 가능·권한/삭제 보호) · `③ 팀원 초대` 직위 칩(총무부장/부회장/교수님/대의원/승인대기(기본)) + `📋 [직위] 초대 링크 생성·복사`(`?join=&code=&role=<presetKey>#cfg=` · 이름 바꾼 커스텀 직위는 `&rl=<직위명>` UI 힌트) + 활성 초대 목록·취소(비활성화) · 초대 링크 진입 배너 `🎉 [총무부장] 직위로 초대받으셨어요! 이메일·비밀번호만 입력하면 바로 업무를 시작할 수 있어요.` · 3단계 Firebase 가이드 기본 접힘(`<details id="collabGuide">`, `▶ 새 팀을 처음 만드는 회장님만 펼쳐 보세요 (무료 Spark 요금제)`) · 하단 탭바 리디자인(SVG 라인 아이콘 + 라벨 2단 · 반투명 블러 바 · 활성 알약 · 탭바 버전 글씨 제거 — 버전은 푸터·④ 설정에 표시)**
@@ -27,7 +28,7 @@ work/my-council-app/
                              + v1.2.2 자동완성(-webkit-autofill) 다크/라이트 가독성·입력칸 email/password 테마 스타일·모바일 초대 링크 슬림
                              + v1.2.1 원클릭 초대 링크(`#cfg=` base64url 자동 적용·자동 연결·손상 링크 처리)
                              + v1.2.0 A4 6줄·회비/학년도 롤오버·연간 배분·특별예산·주요 행사 6종·CSV·통장 대조·K-YOULIFE·AI 추천글·5개 역할)
-  sw.js                      서비스워커 (앱 셸 오프라인 캐시: my-council-app-v1.3.1 · message SKIP_WAITING · activate 는 my-council-app-* 캐시만 정리)
+  sw.js                      서비스워커 (앱 셸 오프라인 캐시: my-council-app-v1.3.2 · message SKIP_WAITING · activate 는 my-council-app-* 캐시만 정리)
   manifest.webmanifest       PWA 설치 정보 (standalone, 아이콘 192/512/SVG)
   icons/icon-192.png, icon-512.png, icon.svg
   presets/
@@ -47,12 +48,16 @@ work/my-council-app/
                              손상 링크 크래시 0·이미 로그인 안전 처리·390/1280 넘침 0·콘솔/페이지 오류 0)
   verify_v122_autofill.py    v1.2.2 자동완성 가독성·초대 링크 슬림 검증 (36개 항목: 다크/라이트 입력칸·
                              플레이스홀더·autofill CSS 규칙·WCAG 대비·390px 링크 칸 48px·전체 링크 복사·넘침 0·오류 0)
-  verify_v130_pin.py         v1.3.1 초간단 승인번호 입장·초대장 만들기 + 핫픽스 검증 (65개 항목: 이름+6자리 승인번호 카드·
-                             숫자만 입력·미연결/형식 안내·회장 초대장 카드·6자리 번호 생성·카톡 문구 복사·취소·
-                             없는 직위 자동 추가(서기·홍보부장)+org.rolePresets 동기화·#cfg 승인번호 링크→익명 로그인→
+  verify_v130_pin.py         v1.3.2 초간단 승인번호 입장·초대장 만들기 + 핫픽스 + 읽기 전용 권한 배지·👥 팀원 관리 검증 (88개 항목:
+                             이름+6자리 승인번호 카드·숫자만 입력·미연결/형식 안내·회장 초대장 카드·6자리 번호 생성·
+                             카톡 문구 복사·취소·없는 직위 자동 추가+org.rolePresets 동기화·#cfg 승인번호 링크→익명 로그인→
                              members/{uid}(joinedVia:'pin')→즉시 업무 시작·세션 자동 복원·대의원/교수님 등급·
                              잘못된/취소/ admin 승인번호·auth/operation-not-allowed·고급 설정 접힘·rules 검사·넘침 0·오류 0·
-                             v1.3.1 H: 이메일 회장 세션 새로고침 자동 복원 → 초대장 카드 즉시 폼 · 연결 열기 버튼 scrollIntoView·포커스)
+                             v1.3.1 H: 이메일 회장 세션 새로고침 자동 복원 → 초대장 카드 즉시 폼·연결 열기 버튼 scrollIntoView·포커스·
+                             v1.3.2 V: 회장비서(viewer·canAudit:false) 입장 → members 전체 목록 구독 0회·상태 🟢 실시간 동기화 중 유지·
+                             subscribeData 재호출 뒤에도 구독 0·members 목록 권한 오류 방어(다른 컬렉션 오류는 🔴 표시)·
+                             viewer↔대의원 역할 변경 시 재구독/해제 · 👥 팀원 관리 카드 상단 노출·회장비서 직책+권한 한 번에 변경
+                             (updateDoc payload 정확)·새 직책 '홍보간사' 자동 추가·회장 본인 강등 차단·상대방 기기 실시간 반영)
   verify_v124_role_invite.py v1.2.4 직위 지정 초대·자동 부여·커스텀 직위·가이드 접힘 검증 (53개 항목: ③ 직위 칩·
                              admin 불가·[직위] 초대 링크 생성·invites 문서·취소·초대 배너·홍보부장 추가·총무부장→재무국장·
                              회장→학생회장·삭제 2단계·validInviteDoc/inviteMemberPayload·firestore.rules·넘침 0·오류 0)
@@ -62,6 +67,23 @@ work/my-council-app/
   LICENSE                    MIT License (© 2026 최우영)
   .nojekyll                  GitHub Pages 그대로 서빙용
 ```
+
+## 1.00c v1.3.2 — 읽기 전용(viewer) 🔴 권한 오류 배지 수정 · 👥 팀원 관리 (직책+권한 한 번에 변경)
+
+- **증상①**(우은신님 폰 실사용 사진 2026-12-30): `회장비서`(`viewer`, `canAudit:false`)로 이름+6자리 승인번호 입장 성공, 행사·남은 예산 354,500원·기한 미준수 2건·읽기 전용 배너까지 정상인데 **헤더 동기화 칩만 빨간 `🔴 권한 오...`**.
+  - **원인**: Firestore 규칙 `match /members/{uid} { allow read: if signedIn() && (request.auth.uid == uid || isAdmin(orgId) || canAudit(orgId)); }` — `members` **컬렉션 전체 목록**은 회장·감사 권한만 읽을 수 있는데 `subscribeData()` 가 모든 역할에서 `members` 컬렉션을 구독 → 일반 `viewer` 는 `PERMISSION_DENIED` → `onErr` → `handleCollabError` 가 `c.status='error'` 로 덮었다.
+  - **수정**: `canAuditRole()`(= `perm('audit')`) · `canListMembers()`(= `canAdmin() || canAuditRole()`) 를 추가하고 `subscribeMembersList()` 를 `canAdmin() || canAuditRole()` 일 때만 호출. 일반 열람은 기존처럼 `subscribeMember(memRef, uid)` 로 **본인 문서만** 구독. `subscribeMember`·org `rolePresets` 갱신 때 `syncMembersListSubscription()` 으로 역할 변화(viewer↔대의원·회장)에 따라 자동 재구독/해제. `members` 목록에서만 `permission-denied` 가 나면 `console.warn` 만 하고 전체 상태(🟢 실시간 동기화 중)를 덮지 않으며(`membersDeniedSig` 로 같은 권한에서 재시도 방지), `members` 가 아닌 다른 컬렉션의 권한 오류는 기존대로 `🔴 권한 오류` 표시.
+  - 검증용 `Council.collab.resubscribeData()` · `Council.collab.canListMembers()` · `Council.collab.teamPermOptions()` · `Council.collab.saveTeamMember(uid)` 노출.
+- **추가②** `👥 팀원 관리` 카드 (우영님: “지정했던 권한도 직책도 관리자가 한번에 변경할수 있도록 하는것도 좋을듯”)
+  - 회장(`canAdmin()`)으로 로그인 중일 때 `④ 설정` 상단 **`📨 초대장 만들기` 바로 아래**에 노출(`#teamManageCard`). 일반 열람(회장비서·교수님 등)에게는 보이지 않는다.
+  - 팀원 행 = **이름 + 현재 직책 배지** / **직책 입력**(`rolePresets` 목록 `datalist` · 새 이름 직접 입력 가능) / **권한 선택 5종**(편집 가능 (총무급) · 열람·의견·감사 (대의원급) · 열람·의견 (부회장급) · 열람·자동 마스킹 (교수님급) · 회장 (관리자)) / **`변경` 버튼 1번**.
+  - `[변경]` → `updateDoc(organizations/{orgId}/members/{uid}, { role, roleLabel, roleName, presetKey, canAudit, maskSensitive, status:'active' })` **한 번에** 갱신 → 상대방 기기의 `subscribeMember` 실시간 구독으로 **새로고침 없이 바로** 새 직책·권한 적용.
+  - 직책을 목록에 없는 새 이름으로 적으면 `settings.rolePresets` 에 자동 추가 + `organizations/{orgId}.rolePresets` 동기화(merge). 기존 직책 이름을 고르면 권한 선택이 그 직책 권한으로 자동 맞춰진다(`onTeamLabelInput`).
+  - 안전장치: **회장 본인 행**은 권한 선택 비활성(`disabled`)·직책 읽기 전용·`나` 배지, 스스로 강등(`App.saveTeamMember`) 시도 시 차단 토스트(`👑 회장님 본인은 권한을 내릴 수 없어요…`). `회장 (관리자)` 프리셋 이름에 다른 권한을 주는 조합도 차단.
+  - 고급 설정 안의 기존 ⑤ 팀원 역할 관리·직위 관리·직위 지정 초대는 그대로 유지.
+- **버전**: `APP_VERSION v1.3.2` · `index.html` 푸터 v1.3.2 · `sw.js CACHE_NAME = my-council-app-v1.3.2` · `styles.css` `.team-manage-card` 추가 · `firebase/firestore.rules` 변경 없음(v1.3.0 그대로).
+- **검증**: `verify_v130_pin.py` **88/88 PASS** — V그룹 신규 23항목: V1~V6 회장비서(viewer·canAudit:false) 입장 → `members` 전체 컬렉션 구독 **0회** · 상태 `online`·칩 `🟢 실시간 동기화 중` · 행사 3건·남은 예산 354,500원 · `resubscribeData()` 뒤에도 구독 0 · V7/V8 대의원↔회장비서 역할 변경 시 재구독/해제 · V9 `members` 목록만 permission-denied → 상태 유지 · V10 events 권한 오류 → `🔴 권한 오류` · V11 회장은 `members` 목록 정상 구독 · V12 팀원 관리 카드가 `📨 초대장 만들기` 바로 아래·직책/권한 5종/`변경` · V13 회장비서 권한 변경 `updateDoc` 1회 payload `{role:'editor', roleLabel:'회장비서', roleName:'회장비서', presetKey:'r_chairsec', canAudit:true, maskSensitive:false, status:'active'}` · V14 새 직책 `홍보간사`+`viewer_audit` payload·프리셋 자동 추가·org 동기화 · V15 회장 본인 강등 차단 · V16 상대방 기기 새로고침 없이 반영 · V17 정적 검사. 회귀 v124(53)·v123(50)·v110(101)·v100(115)·v121(53)·v122(36)·v120(188) PASS · 실서버 스모크 `work/verify_council_live_smoke.py` PASS.
+- **산출물**: `tool-results/pwa_council_v132_viewer_online_390_dark.png`(회장비서 화면: 🟢 실시간 동기화 중) · `tool-results/pwa_council_v132_team_manage_390_dark.png`(회장 화면 👥 팀원 관리) · `pwa_council_v132_pin_join_390_dark.png` · `pwa_council_v132_pin_invite_390_dark.png` · `pwa_council_v132_admin_invite_390_dark.png` · `pwa_council_v132_pin_results.json` · `pwa_council_v132_live_390_dark.png` · `pwa_council_v132_live_team_manage_390_dark.png` · `pwa_council_v132_live_results.json`.
 
 ## 1.00b v1.3.1 핫픽스 — 세션 자동 복원 · [📨 초대장 만들기] 즉시 폼 · [⚙️ 회장님 로그인 · 연결 열기] 이동
 
@@ -303,11 +325,11 @@ cd work && ./pw my-council-app/verify_v123_refresh.py
 # firestore.rules invites/멤버 생성 규칙·390/1280 넘침 0·콘솔/페이지 오류 0)
 cd work && ./pw my-council-app/verify_v124_role_invite.py
 
-# v1.3.1 검증 (v1.3.0 전체 + 핫픽스 H: 이메일 회장 세션 새로고침 자동 복원→초대장 카드 즉시 폼·연결 열기 버튼 scrollIntoView·포커스·
-# 로그아웃 상태 연결 열기 · v1.3.1 버전/CACHE_NAME · 390/1280 넘침 0·콘솔/페이지 오류 0)
+# v1.3.2 검증 (v1.3.0·v1.3.1 전체 + V: 회장비서(viewer) members 목록 구독 0·🟢 실시간 동기화 중 유지·권한 오류 방어·
+# 👥 팀원 관리 카드 상단 노출·직책+권한 한 번에 변경(updateDoc) payload·새 직책 자동 추가·회장 본인 강등 차단·실시간 반영·넘침 0·오류 0)
 cd work && ./pw my-council-app/verify_v130_pin.py
 
-# v1.3.1 실서버 스모크 (GitHub Pages 배포 후 · 모의 SDK 로 세션 자동 복원까지 확인)
+# v1.3.2 실서버 스모크 (GitHub Pages 배포 후 · 모의 SDK 로 회장비서 온라인 유지·팀원 관리 updateDoc 까지 확인)
 cd work && ./pw verify_council_live_smoke.py
 ```
 
@@ -338,6 +360,10 @@ cd work && ./pw verify_council_live_smoke.py
 - `pwa_council_v131_admin_invite_390_dark.png` — v1.3.1 390px 다크: 이메일 회장 세션 새로고침 자동 복원 직후 `📨 초대장 만들기` 폼 펼침 + 바로 아래 `✅ sajo2210@gmail.com님, 시작됐어요 · 회장 (관리자) · 로컬크리에이터학생회` 카드 (v1.3.1 핫픽스 대표 화면)
 - `pwa_council_v131_pin_results.json` (v1.3.1 항목 65개 PASS/FAIL)
 - `pwa_council_v131_live_390_dark.png` · `pwa_council_v131_live_results.json` (v1.3.1 실서버 스모크)
+- `pwa_council_v132_viewer_online_390_dark.png` — v1.3.2 390px 다크: **회장비서(viewer·canAudit:false) 읽기 전용 화면 + 헤더 `🟢 실시간 동기화 중`**(권한 오류 아님) + 행사 3건·남은 예산 354,500원 (v1.3.2 대표 화면)
+- `pwa_council_v132_team_manage_390_dark.png` — v1.3.2 390px 다크: 회장 화면 ④ 설정 `📨 초대장 만들기` 바로 아래 **`👥 팀원 관리` 카드**(이름·직책 배지·직책 입력·권한 5종·`변경` 버튼)
+- `pwa_council_v132_pin_join_390_dark.png` · `pwa_council_v132_pin_invite_390_dark.png` · `pwa_council_v132_admin_invite_390_dark.png` · `pwa_council_v132_pin_results.json` (v1.3.2 항목 88개 PASS/FAIL)
+- `pwa_council_v132_live_390_dark.png` · `pwa_council_v132_live_team_manage_390_dark.png` · `pwa_council_v132_live_results.json` (v1.3.2 실서버 스모크)
 
 ## 7. 데이터·개인정보
 

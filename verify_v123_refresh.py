@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""학생회 자동화 v1.3.1 — Playwright 헤드리스 전수 검증 (verify_v123_refresh.py)
+"""학생회 자동화 v1.3.2 — Playwright 헤드리스 전수 검증 (verify_v123_refresh.py)
 
 검증 범위
-  A. 부팅·버전(v1.3.1)·sw.js(CACHE_NAME v1.3.1 · message SKIP_WAITING · activate 는 my-council-app-* 만 정리)
+  A. 부팅·버전(v1.3.2)·sw.js(CACHE_NAME v1.3.2 · message SKIP_WAITING · activate 는 my-council-app-* 만 정리)
   B. 상단 헤더 🔄 새로고침 버튼 — 존재·접근성(aria-label/title)·크기·테마 버튼 오른쪽·390px 겹침/넘침 0
   C. ④ 설정 상단 [🔄 최신 버전으로 새로고침] 카드 — 문구·primary·첫 카드·390px 폭/높이
   D. 온라인 새로고침 — '확인 중…' 진행 표시 → SW/캐시 정리 → 리로드
@@ -15,7 +15,7 @@
      슬림 배너 '🆕 새 버전이 있어요! 업데이트' 표시 · 본문 가림 0 · 배너 클릭 → 리로드
   G. 하단 탭바 시인성·터치 영역 — 4탭 한 줄(390px) · 글자 15px(≥14) · 굵기 ≥600 · 터치 높이 ≥56px ·
      활성 탭 굵기 800 + 필 배경 + 하단 바 · 넘침 0
-  H. 카피라이트 푸터 — '© 2026 최우영 · 경남대학교 로컬크리에이터학과 학생자치회 · MIT License …' · v1.3.1 ·
+  H. 카피라이트 푸터 — '© 2026 최우영 · 경남대학교 로컬크리에이터학과 학생자치회 · MIT License …' · v1.3.2 ·
      탭바에 가리지 않음(스크롤 최하단) · 인쇄(@media print)에서는 숨김
   I. 390 / 1280 가로 넘침 0 (행사·설정)
   J. 스크린샷 tool-results/pwa_council_v123_header_390_dark.png (상단 🔄 + 커진 하단 탭)
@@ -125,9 +125,9 @@ def main():
         browser = pw.chromium.launch()
 
         # =====================================================================
-        # A. 부팅 · 버전(v1.3.1) · sw.js v1.3.1 규칙
+        # A. 부팅 · 버전(v1.3.2) · sw.js v1.3.2 규칙
         # =====================================================================
-        print("\n[A] 부팅 · 버전(v1.3.1) · 서비스워커 v1.3.1 규칙")
+        print("\n[A] 부팅 · 버전(v1.3.2) · 서비스워커 v1.3.2 규칙")
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, timezone_id="Asia/Seoul", locale="ko-KR")
         page = ctx.new_page()
         attach(page, "A:")
@@ -135,23 +135,23 @@ def main():
             page.goto(base, wait_until="load")
             page.wait_for_function("() => window.__councilReady === true", timeout=8000)
             page.wait_for_timeout(300)
-            check("A1 타이틀·하단 버전 v1.3.1·Council.version v1.3.1·푸터 버전 v1.3.1",
-                  "학생회 자동화" in page.title() and page.locator("#version").inner_text().strip() == "v1.3.1"
-                  and page.evaluate("Council.version") == "v1.3.1" and page.locator("#footerVersion").inner_text().strip() == "v1.3.1",
+            check("A1 타이틀·하단 버전 v1.3.2·Council.version v1.3.2·푸터 버전 v1.3.2",
+                  "학생회 자동화" in page.title() and page.locator("#version").inner_text().strip() == "v1.3.2"
+                  and page.evaluate("Council.version") == "v1.3.2" and page.locator("#footerVersion").inner_text().strip() == "v1.3.2",
                   (page.title(), page.locator("#version").inner_text(), page.evaluate("Council.version")))
             sw_txt = (ROOT / "sw.js").read_text(encoding="utf-8")
             app_txt = (ROOT / "app.js").read_text(encoding="utf-8")
             idx_txt = (ROOT / "index.html").read_text(encoding="utf-8")
-            check("A2 sw.js CACHE_NAME = \"my-council-app-v1.3.1\" · CACHE_PREFIX = \"my-council-app-\"",
-                  'CACHE_NAME = "my-council-app-v1.3.1"' in sw_txt and 'CACHE_PREFIX = "my-council-app-"' in sw_txt, sw_txt[:160])
+            check("A2 sw.js CACHE_NAME = \"my-council-app-v1.3.2\" · CACHE_PREFIX = \"my-council-app-\"",
+                  'CACHE_NAME = "my-council-app-v1.3.2"' in sw_txt and 'CACHE_PREFIX = "my-council-app-"' in sw_txt, sw_txt[:160])
             check("A3 sw.js message 이벤트: SKIP_WAITING 수신 시 self.skipWaiting() 호출",
                   'addEventListener("message"' in sw_txt and '"SKIP_WAITING"' in sw_txt and "self.skipWaiting()" in sw_txt,
                   sw_txt[-900:])
             act = sw_txt[sw_txt.find('addEventListener("activate"'):sw_txt.find('addEventListener("message"')]
             check("A4 sw.js activate: my-council-app-* 접두사 캐시만 정리(다른 앱 캐시 보존)",
                   "indexOf(CACHE_PREFIX) === 0" in act and "k !== CACHE_NAME" in act, act[:400])
-            check("A5 app.js APP_VERSION v1.3.1 · APP_CACHE_PREFIX · visibilitychange 자동 확인 · updatefound 감지",
-                  "const APP_VERSION = 'v1.3.1'" in app_txt and "const APP_CACHE_PREFIX = 'my-council-app-'" in app_txt
+            check("A5 app.js APP_VERSION v1.3.2 · APP_CACHE_PREFIX · visibilitychange 자동 확인 · updatefound 감지",
+                  "const APP_VERSION = 'v1.3.2'" in app_txt and "const APP_CACHE_PREFIX = 'my-council-app-'" in app_txt
                   and "addEventListener('visibilitychange'" in app_txt and "addEventListener('updatefound'" in app_txt
                   and "updateViaCache: 'none'" in app_txt)
             check("A6 index.html: 헤더 #btnRefresh(aria-label='새로고침 · 최신 버전 확인') · #btnUpdateChip · #appFooter",
@@ -161,8 +161,8 @@ def main():
             page.wait_for_selector(".event-card[data-event-id='e1']", timeout=8000)
             page.wait_for_timeout(300)
             ctrl = page.evaluate(SW_WAIT_CONTROLLER)
-            check("A7 서비스워커 등록·활성·페이지 제어(controller) · 캐시 my-council-app-v1.3.1 생성",
-                  ctrl == "controlled" and "my-council-app-v1.3.1" in cache_keys(page), (ctrl, cache_keys(page)))
+            check("A7 서비스워커 등록·활성·페이지 제어(controller) · 캐시 my-council-app-v1.3.2 생성",
+                  ctrl == "controlled" and "my-council-app-v1.3.2" in cache_keys(page), (ctrl, cache_keys(page)))
         except Exception:
             check("A 그룹 예외 없이 실행", False, traceback.format_exc()[-500:])
 
@@ -239,11 +239,11 @@ def main():
             check("C1 ④ 설정 카드에 #btnSettingsRefresh — '🔄 최신 버전으로 새로고침' · aria-label '최신 버전으로 새로고침…' · primary",
                   c1 and c1["tag"] == "BUTTON" and c1["text"] == "🔄 최신 버전으로 새로고침" and "최신 버전으로 새로고침" in (c1["aria"] or "")
                   and "primary" in c1["cls"], c1)
-            check("C2 ④ 설정 상단 카드(새로고침 카드 · v1.3.1 초간단 카드 아래) · 390px 화면 안 · 버튼 높이 ≥ 34px · 폭 여유(넘침 0)",
+            check("C2 ④ 설정 상단 카드(새로고침 카드 · v1.3.2 초간단 카드 아래) · 390px 화면 안 · 버튼 높이 ≥ 34px · 폭 여유(넘침 0)",
                   c1 and c1["firstId"] in ("pinJoinCard", "inviteMakerCard", "updateCard") and c1["top"] < 844 and c1["bottom"] < 844 and c1["h"] >= 34
                   and c1["w"] <= c1["innerW"] and c1["cardW"] <= c1["innerW"], c1)
-            check("C3 카드에 버전 배지 v1.3.1 · 안내문 '새 버전이 나오면 자동으로 알려 드려요' · 보존 안내 문구",
-                  c1 and c1["badge"] == "v1.3.1" and "새 버전이 나오면 자동으로 알려 드려요" in c1["hint"]
+            check("C3 카드에 버전 배지 v1.3.2 · 안내문 '새 버전이 나오면 자동으로 알려 드려요' · 보존 안내 문구",
+                  c1 and c1["badge"] == "v1.3.2" and "새 버전이 나오면 자동으로 알려 드려요" in c1["hint"]
                   and "저장된 자료는 그대로" in page.locator("#updateCard").inner_text(), c1)
             c4 = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
             check("C4 390px 설정 탭 가로 넘침 0", c4 <= 1, c4)
@@ -280,8 +280,8 @@ def main():
               await c2.put('/__other__', new Response('other'));
               return await caches.keys();
             }""")
-            check("D2 시드: 옛 캐시 my-council-app-v1.2.2 + 다른 앱 캐시 other-app-cache + 현재 my-council-app-v1.3.1 공존",
-                  "my-council-app-v1.2.2" in seeded and "other-app-cache" in seeded and "my-council-app-v1.3.1" in seeded, seeded)
+            check("D2 시드: 옛 캐시 my-council-app-v1.2.2 + 다른 앱 캐시 other-app-cache + 현재 my-council-app-v1.3.2 공존",
+                  "my-council-app-v1.2.2" in seeded and "other-app-cache" in seeded and "my-council-app-v1.3.2" in seeded, seeded)
             check("D3 시동 직후 자동 감지 배너는 숨김(최신 버전)",
                   page.locator("#btnUpdateChip").is_hidden() and page.evaluate("!document.getElementById('top').classList.contains('has-update')"))
 
@@ -302,8 +302,8 @@ def main():
             page.wait_for_function("() => window.__councilReady === true && typeof window.__beforeRefresh === 'undefined'", timeout=15000)
             page.wait_for_timeout(600)
             after = read_state(page)
-            check("D5 새로고침 리로드 완료(새 문서 · __councilReady) · 버전 v1.3.1",
-                  after["events"] == 3 and page.locator("#version").inner_text().strip() == "v1.3.1" and page.evaluate("Council.version") == "v1.3.1", after)
+            check("D5 새로고침 리로드 완료(새 문서 · __councilReady) · 버전 v1.3.2",
+                  after["events"] == 3 and page.locator("#version").inner_text().strip() == "v1.3.2" and page.evaluate("Council.version") == "v1.3.2", after)
             check("D6 주소창 캐시버스터(_v) 정리 완료 — 깨끗한 URL(쿼리 없음)",
                   after["search"] == "" and "_v=" not in after["url"] and after["url"].endswith("/index.html"), after["url"])
             check("D7 localStorage 100% 보존 — 행사 3건·영수증/장부/문서/조직도 수·firebaseConfig 7키 그대로·테마 light 유지",
@@ -319,9 +319,9 @@ def main():
                   {"stored": bool(stored_after), "cfg": chk_keys})
 
             keys_after = cache_keys(page)
-            check("D9 캐시 정리: 옛 my-council-app-v1.2.2 삭제 · 다른 앱 캐시 other-app-cache 보존 · my-council-app-v1.3.1 재생성(항목 3개 이상)",
+            check("D9 캐시 정리: 옛 my-council-app-v1.2.2 삭제 · 다른 앱 캐시 other-app-cache 보존 · my-council-app-v1.3.2 재생성(항목 3개 이상)",
                   "my-council-app-v1.2.2" not in keys_after and keys_after.get("other-app-cache") == 1
-                  and keys_after.get("my-council-app-v1.3.1", 0) >= 3, keys_after)
+                  and keys_after.get("my-council-app-v1.3.2", 0) >= 3, keys_after)
             ev_on_page = page.locator(".event-card").count()
             check("D10 리로드 후 화면: 라이트 테마 유지 · 행사 카드 3건 렌더", ev_on_page == 3
                   and page.evaluate("document.documentElement.getAttribute('data-theme')") == "light", ev_on_page)
@@ -357,12 +357,12 @@ def main():
             check("E1 오프라인 클릭 → 토스트 '오프라인 상태라 업데이트할 수 없어요 — 인터넷에 연결된 뒤 다시 눌러 주세요' 표시",
                   e1["shown"] and "오프라인 상태라 업데이트할 수 없어요" in e1["toast"] and "인터넷에 연결된 뒤" in e1["toast"], e1)
             check("E2 오프라인: 리로드/이동 없음(마커 유지) · 앱 화면 정상(본문·버전·행사 3건·설정 카드 유지, 빈 화면 아님)",
-                  e1["marker"] == 1 and e1["online"] is False and e1["bodyLen"] > 100 and e1["ver"] == "v1.3.1"
+                  e1["marker"] == 1 and e1["online"] is False and e1["bodyLen"] > 100 and e1["ver"] == "v1.3.2"
                   and e1["events"] == 3 and e1["settingsCards"] >= 3 and "학생회 자동화" in e1["title"], e1)
             keys_after_off = cache_keys(page)
             check("E3 오프라인: my-council-app-* 캐시 미삭제(항목 수 그대로) · other-app-cache 보존",
-                  keys_after_off.get("my-council-app-v1.3.1", 0) >= 3
-                  and keys_after_off.get("my-council-app-v1.3.1") == keys_before_off.get("my-council-app-v1.3.1")
+                  keys_after_off.get("my-council-app-v1.3.2", 0) >= 3
+                  and keys_after_off.get("my-council-app-v1.3.2") == keys_before_off.get("my-council-app-v1.3.2")
                   and "other-app-cache" in keys_after_off, {"before": keys_before_off, "after": keys_after_off})
             check("E4 오프라인: 버튼 잠금 해제(헤더 🔄 복귀 · 설정 버튼 활성) · localStorage 그대로",
                   e1["headTxt"] == "🔄" and e1["headDisabled"] is False and e1["setDisabled"] is False
@@ -461,8 +461,8 @@ def main():
             check("H1 카피라이트 푸터: '© 2026 최우영 · 경남대학교 로컬크리에이터학과 학생자치회 · MIT License (오픈소스, 누구나 자유롭게 사용)'",
                   h1 and "© 2026 최우영" in h1["text"] and "경남대학교 로컬크리에이터학과 학생자치회" in h1["text"]
                   and "MIT License" in h1["text"] and "오픈소스, 누구나 자유롭게 사용" in h1["text"] and h1["display"] != "none", h1)
-            check("H2 푸터 두 번째 줄에 '학생회 자동화 v1.3.1' · 가운데 정렬 · 폰트 11px 이상 · 페이지 하단(body 마지막) 배치",
-                  h1 and "v1.3.1" in h1["text"] and h1["fs"] >= 11 and h1["align"] == "center" and h1["inView"], h1)
+            check("H2 푸터 두 번째 줄에 '학생회 자동화 v1.3.2' · 가운데 정렬 · 폰트 11px 이상 · 페이지 하단(body 마지막) 배치",
+                  h1 and "v1.3.2" in h1["text"] and h1["fs"] >= 11 and h1["align"] == "center" and h1["inView"], h1)
             page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
             page.wait_for_timeout(300)
             h3 = page.evaluate("""() => {
@@ -551,12 +551,12 @@ def main():
             p2.click("#btnOnboardDefault")
             p2.wait_for_timeout(300)
             ctrl2 = p2.evaluate(SW_WAIT_CONTROLLER)
-            check("F1 임시 서버: v1.3.1 서비스워커 제어 상태 · 새 버전 배너 숨김",
+            check("F1 임시 서버: v1.3.2 서비스워커 제어 상태 · 새 버전 배너 숨김",
                   ctrl2 == "controlled" and p2.locator("#btnUpdateChip").is_hidden(), ctrl2)
 
             # 새 버전 sw.js 배포 (v1.2.5-dev)
             time.sleep(1.2)
-            sw_new = (ROOT / "sw.js").read_text(encoding="utf-8").replace("my-council-app-v1.3.1", "my-council-app-v1.2.5-dev")
+            sw_new = (ROOT / "sw.js").read_text(encoding="utf-8").replace("my-council-app-v1.3.2", "my-council-app-v1.2.5-dev")
             (tmpdir / "sw.js").write_text("/* v1.2.5-dev 배포 시뮬레이션 */\n" + sw_new, encoding="utf-8")
 
             p2.evaluate("() => { document.dispatchEvent(new Event('visibilitychange')); }")
@@ -598,7 +598,7 @@ def main():
             }""")
             check("F5 배너 [업데이트] 클릭 → 새로고침 → 새 워커 적용 · 배너 숨김 · 새 캐시 my-council-app-v1.2.5-dev · 옛 캐시 정리 · URL 정리",
                   f5["hidden"] and not f5["hasUpdateCls"] and f5["state"]["updateAvailable"] is False
-                  and "my-council-app-v1.2.5-dev" in f5["keys"] and "my-council-app-v1.3.1" not in f5["keys"]
+                  and "my-council-app-v1.2.5-dev" in f5["keys"] and "my-council-app-v1.3.2" not in f5["keys"]
                   and f5["search"] == "" and f5["bodyLen"] > 100, f5)
             ctx2.close()
             srv2.shutdown()

@@ -1,5 +1,13 @@
 /* =====================================================================
-   학생회 자동화 v1.3.1 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   학생회 자동화 v1.3.2 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   v1.3.2 (버그 수정): 읽기 전용(viewer)으로 승인번호 입장한 팀원(예: 회장비서)의 헤더 동기화 칩이
+           🟢 실시간 동기화 중 대신 🔴 권한 오류로 표시되던 문제.
+           원인: Firestore 규칙상 members/{uid} 는 본인·회장(isAdmin)·감사(canAudit)만 읽을 수 있는데
+           subscribeData() 가 모든 역할에 members 전체 목록을 구독해 permission-denied 가 났고,
+           onErr → handleCollabError 가 전체 상태를 error 로 덮었다.
+           · 이제 members 목록 구독은 canAdmin() || canAuditRole() 일 때만 시작 (일반 열람은 본인 문서만 구독)
+           · members 목록에서만 permission-denied 가 나면 전체 상태(🟢)를 🔴 권한 오류로 덮지 않는다
+             (다른 컬렉션의 실제 권한 오류는 기존대로 표시) · 역할이 바뀌면(viewer↔admin/delegate) 자동 재구독/해제
    v1.3.1 (핫픽스): 새로고침·재방문 뒤에도 저장된 로그인 세션(이메일·Google·승인번호)을 자동 복원 —
            v1.3.0 은 이메일로 로그인한 회장(c.uid 저장됨·authMode '')이 다시 열면 자동 재연결을 건너뛰어
            Firebase 가 열리지 않았고, [📨 초대장 만들기] 카드가 폼 대신 '먼저 아래 [회장님 로그인 · 연결]에서 로그인하시면…'
@@ -34,7 +42,7 @@
 (function () {
 'use strict';
 
-const APP_VERSION = 'v1.3.1';
+const APP_VERSION = 'v1.3.2';
 const APP_CACHE_PREFIX = 'my-council-app-';
 const STORAGE_KEY = 'council_app_v1_state';
 const APP_BASE_URL = 'https://sajo2210-star.github.io/my-council-app/';
@@ -2413,6 +2421,7 @@ function viewSettings(){
   const joined0 = !!(c0.configured && c0.uid && c0.role && c0.role !== 'pending' && !c0.sim);
   /* v1.3.0: 맨 위 = 초간단 카드들 — 받는 분은 [🔑 승인번호로 시작하기], 회장님은 [📨 초대장 만들기] */
   if (canAdmin() && joined0) html += inviteMakerCardHTML();
+  if (canAdmin() && joined0) html += teamManageCardHTML(); // v1.3.2: 📨 초대장 만들기 바로 아래 👥 팀원 관리 (직책·권한 한 번에 변경)
   html += pinJoinCardHTML();
   if (canAdmin() && !joined0) html += inviteMakerCardHTML();
   html += updateCardHTML();
@@ -2590,7 +2599,8 @@ const collabRt = {
   sdk: null, app: null, auth: null, db: null,
   orgId: '', pushTimer: null, applying: false,
   lastPushed: {}, lastRuleRev: 0,
-  memberUnsub: null, orgUnsub: null, dataUnsubs: [], invitesLoadedKey: ''
+  memberUnsub: null, orgUnsub: null, dataUnsubs: [], invitesLoadedKey: '',
+  membersUnsub: null, membersDeniedSig: ''
 };
 
 function nowStamp(){ return todayStr() + ' ' + nowHM(); }
@@ -2792,6 +2802,8 @@ function loadFirebaseSdk(){
 function collabUnsubscribeData(){
   (collabRt.dataUnsubs || []).forEach(u => { try { u(); } catch (e) {} });
   collabRt.dataUnsubs = [];
+  unsubscribeMembersList();
+  collabRt.membersDeniedSig = '';
 }
 function collabUnsubscribeAll(){
   collabUnsubscribeData();
@@ -2927,16 +2939,62 @@ function subscribeData(){
   });
   collabRt.dataUnsubs.push(sdk.onSnapshot(sdk.doc(db, orgDocPath(orgId), 'rulepack', 'current'), snap => applyRemoteRulepack(snap), onErr));
   collabRt.dataUnsubs.push(sdk.onSnapshot(sdk.doc(db, orgDocPath(orgId), 'meta', 'settings'), snap => applyRemoteMeta(snap), onErr));
-  collabRt.dataUnsubs.push(sdk.onSnapshot(sdk.collection(db, orgDocPath(orgId), 'members'), snap => {
-    collabState().members = snap.docs.map(d => Object.assign({uid: d.id}, d.data()));
-    save({remote: true}); if (ui.tab === 'settings') render();
-  }, onErr));
+  // v1.3.2: members 전체 목록은 회장·감사 권한(canAdmin || canAuditRole)만 구독할 수 있다(Firestore 규칙).
+  //   일반 열람(viewer)은 본인 문서(subscribeMember)만 구독 — v1.3.1 은 members 목록 permission-denied 로 상태가 🔴 권한 오류가 됐다.
+  subscribeMembersList();
   collabRt.dataUnsubs.push(sdk.onSnapshot(sdk.collection(db, orgDocPath(orgId), 'auditLogs'), snap => {
     collabState().auditLogs = snap.docs.map(d => Object.assign({id: d.id}, d.data())).slice(-100);
     save({remote: true});
   }, onErr));
   const c = collabState();
   if (c.status !== 'online') { c.status = 'online'; c.statusMsg = '실시간 동기화 중'; save({remote: true}); updateHeader(); if (ui.tab === 'settings') render(); }
+}
+
+/* ---------- v1.3.2 팀원 목록(members 컬렉션) 구독 — 회장·감사 권한 전용 ----------
+   firebase/firestore.rules: allow read: if signedIn() && (request.auth.uid == uid || isAdmin(orgId) || canAudit(orgId));
+   → members/{uid} 단건(본인)은 누구나, 컬렉션 전체 목록은 회장·총무부장·대의원(canAudit === true)만 읽을 수 있다. */
+function canAuditRole(){ return !!perm('audit'); }
+function canListMembers(){ return canAdmin() || canAuditRole(); }
+function isCollabPermissionError(e){
+  const code = String((e && e.code) || '');
+  const msg = String((e && e.message) || code || e || '');
+  return /permission-denied|permission_denied|PERMISSION_DENIED/i.test(code + ' ' + msg) || /Missing or insufficient permissions/i.test(msg);
+}
+/* 역할·직위·권한이 바뀌면 서명이 달라져 거부 기록(membersDeniedSig)이 자동 해제된다 */
+function membersPermSig(){
+  const c = collabState();
+  return [c.role || '', c.presetKey || '', c.canAudit === true ? '1' : '0', canAdmin() ? 'a' : '-', canAuditRole() ? 'u' : '-'].join('|');
+}
+function unsubscribeMembersList(){
+  if (collabRt.membersUnsub) { try { collabRt.membersUnsub(); } catch (e) {} collabRt.membersUnsub = null; }
+}
+function subscribeMembersList(){
+  const sdk = collabRt.sdk, db = collabRt.db;
+  if (!sdk || !db) return;
+  if (collabRt.membersUnsub) return;
+  if (!canListMembers()) return;
+  const sig = membersPermSig();
+  if (collabRt.membersDeniedSig && collabRt.membersDeniedSig === sig) return;
+  const orgId = collabState().orgId;
+  collabRt.membersDeniedSig = '';
+  collabRt.membersUnsub = sdk.onSnapshot(sdk.collection(db, orgDocPath(orgId), 'members'), snap => {
+    collabState().members = snap.docs.map(d => Object.assign({uid: d.id}, d.data()));
+    save({remote: true}); if (ui.tab === 'settings') render();
+  }, e => {
+    collabRt.membersUnsub = null;
+    if (isCollabPermissionError(e)) {
+      // v1.3.2: members 목록에서만 permission-denied — 다른 구독은 정상이므로 전체 상태(🟢 실시간 동기화 중)를 🔴 권한 오류로 덮지 않는다
+      collabRt.membersDeniedSig = sig;
+      console.warn('팀원 목록을 읽을 권한이 없어 팀원 목록 동기화만 건너뜁니다', e);
+      return;
+    }
+    handleCollabError(e, '실시간 동기화 권한 오류');
+  });
+}
+/* 데이터 구독이 살아 있을 때만 역할 변화에 맞춰 members 목록 구독을 켜고/끈다 */
+function syncMembersListSubscription(){
+  if (!(collabRt.dataUnsubs && collabRt.dataUnsubs.length)) return;
+  if (canListMembers()) subscribeMembersList(); else unsubscribeMembersList();
 }
 
 function subscribeMember(memRef, uid){
@@ -2954,7 +3012,7 @@ function subscribeMember(memRef, uid){
     if (d.displayName) c.displayName = d.displayName;
     if (d.email && !c.email) c.email = d.email;
     if (c.role === 'pending') { c.status = 'pending'; c.statusMsg = '관리자 승인 대기 중'; collabUnsubscribeData(); }
-    else { subscribeData(); }
+    else { subscribeData(); syncMembersListSubscription(); } // v1.3.2: viewer→admin/delegate 등 역할이 바뀌면 members 목록 구독 재판정
     if (c.autoAssignedRole) {
       const lbl = c.autoAssignedRole; c.autoAssignedRole = '';
       toast('🎉 [' + lbl + '] 직위가 자동 부여됐어요 — 바로 업무를 시작할 수 있어요');
@@ -2976,6 +3034,8 @@ function subscribeMember(memRef, uid){
         const incoming = JSON.stringify(normalizeRolePresets(d.rolePresets));
         if (incoming !== JSON.stringify(rolePresets())) {
           st.settings.rolePresets = JSON.parse(incoming);
+          // v1.3.2: 커스텀 직위(예: 회장비서·감사 직위)의 권한이 도착하면 members 목록 구독 필요 여부를 다시 판정
+          syncMembersListSubscription();
           save({remote: true}); if (ui.tab === 'settings') render();
         }
       }
@@ -3466,6 +3526,74 @@ function inviteMakerCardHTML(){
     });
   }
   h += '</div></div>';
+  return h;
+}
+/* ============================ v1.3.2 👥 팀원 관리 (회장 화면 상단 · 직책+권한 한 번에 변경) ============================
+   회장(canAdmin())이 ④ 설정 맨 위 [📨 초대장 만들기] 바로 아래에서 팀원별 직책·권한을 한 카드에서 바꾼다.
+   [변경] 한 번 → organizations/{orgId}/members/{uid} 를 updateDoc 으로 한 번에 갱신
+   (role · roleLabel · roleName · presetKey · canAudit · maskSensitive · status:'active').
+   상대방 기기는 subscribeMember 로 본인 문서를 실시간 구독 중이므로 새로고침 없이 바로 적용된다.
+   · 본인(회장) 강등 차단 · 없는 직책 이름은 rolePresets 에 자동 추가 + organizations/{orgId}.rolePresets 동기화 */
+function teamPermOptions(){
+  return [
+    { v: 'editor', label: '편집 가능 (총무급)', role: 'editor', canAudit: true, maskSensitive: false },
+    { v: 'viewer_audit', label: '열람·의견·감사 (대의원급)', role: 'viewer', canAudit: true, maskSensitive: false },
+    { v: 'viewer', label: '열람·의견 (부회장급)', role: 'viewer', canAudit: false, maskSensitive: false },
+    { v: 'viewer_mask', label: '열람·자동 마스킹 (교수님급)', role: 'viewer', canAudit: false, maskSensitive: true },
+    { v: 'admin', label: '회장 (관리자)', role: 'admin', canAudit: true, maskSensitive: false, admin: true }
+  ];
+}
+function teamPermFields(v){
+  const list = teamPermOptions();
+  const o = list.find(x => x.v === v) || list[2];
+  return { role: o.role, canAudit: o.canAudit, maskSensitive: o.maskSensitive, admin: !!o.admin, label: o.label };
+}
+function teamPermValueForMember(m){
+  if (!m) return 'viewer';
+  const k = memberRoleKey(m);
+  if (k === 'admin' || m.role === 'admin' || m.role === 'president') return 'admin';
+  if (m.role === 'editor' || m.role === 'treasurer') return 'editor';
+  if (m.role === 'pending') return 'viewer';
+  if (m.canAudit === true) return 'viewer_audit';
+  if (m.maskSensitive === true) return 'viewer_mask';
+  return 'viewer';
+}
+function teamManageCardHTML(){
+  if (!canAdmin()) return '';
+  const c = collabState();
+  const ms = (c.members || []).slice();
+  const perms = teamPermOptions();
+  const selfUid = String(c.uid || '');
+  let h = '<div class="card hero-card team-manage-card" id="teamManageCard">' +
+    '<div class="hero-title">👥 팀원 관리</div>' +
+    '<div class="hero-sub">직책과 권한을 <b>한 번에</b> 바꿔요 — <b>변경</b>을 누르면 상대방 화면에 바로 적용됩니다.</div>';
+  if (!ms.length) {
+    h += '<div class="tiny muted" id="teamManageEmpty">아직 팀원이 없습니다. 위 [📨 초대장 만들기]로 승인번호를 보내면 여기에 나타납니다.</div></div>';
+    return h;
+  }
+  h += '<datalist id="teamRolePresetList">' + rolePresets().map(p => '<option value="' + esc(p.label) + '"></option>').join('') + '</datalist>';
+  ms.forEach(m => {
+    const uid = String(m.uid || '');
+    const mm = memberRoleMeta(m);
+    const curPerm = teamPermValueForMember(m);
+    const selfAdmin = !!(selfUid && uid === selfUid) && curPerm === 'admin';
+    const labelVal = m.roleLabel || mm.label || '';
+    h += '<div class="member-row tm-row" data-tm-uid="' + esc(uid) + '">' +
+      '<div class="row nowrap"><b class="grow tm-name" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(m.displayName || m.email || uid) + '</b>' + badge(mm.badge, mm.label) + (selfAdmin ? ' <span class="badge blue">나</span>' : '') + '</div>' +
+      '<div class="tm-line tm-label-line" style="margin-top:5px">' +
+        '<label class="tm-lab tiny muted">직책<input type="text" data-tm-label="' + esc(uid) + '" list="teamRolePresetList" value="' + esc(labelVal) + '" maxlength="20" placeholder="직책 (예: 회장비서)" aria-label="직책"' + (selfAdmin ? ' readonly' : '') + ' oninput="App.onTeamLabelInput(this)"></label>' +
+      '</div>' +
+      '<div class="row nowrap tm-fields" style="margin-top:5px">' +
+        '<label class="tm-lab tm-perm-lab tiny muted">권한<select data-tm-perm="' + esc(uid) + '" aria-label="권한 선택"' + (selfAdmin ? ' disabled' : '') + ' onchange="App.onTeamPermChange(this)">' +
+          perms.map(o => '<option value="' + o.v + '"' + (curPerm === o.v ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('') +
+        '</select></label>' +
+        '<button type="button" class="btn sm primary tm-save" data-tm-save="' + esc(uid) + '" onclick="App.saveTeamMember(this.dataset.tmSave)">변경</button>' +
+      '</div>' +
+      (selfAdmin ? '<div class="tiny muted tm-self-note">내 계정(회장)은 권한을 내릴 수 없어요 — 다른 팀원을 회장으로 바꾼 뒤에 변경하세요.</div>' : '') +
+      '</div>';
+  });
+  h += '<div class="tiny muted" id="teamManageNote" style="margin-top:4px">목록에 없는 새 직책을 직접 적어도 직위 프리셋에 자동으로 추가돼요. 권한은 상대방 화면에 새로고침 없이 바로 적용됩니다.</div>';
+  h += '</div>';
   return h;
 }
 function rolePresetsEditorHTML(){
@@ -4987,6 +5115,81 @@ const App = {
     save({remote: true}); render();
     toast('승인번호 ' + code + '를 취소했습니다 — 이 번호로는 더 이상 시작할 수 없어요');
   },
+  /* ---------- v1.3.2 👥 팀원 관리 — 직책+권한 한 번에 변경 (updateDoc) ---------- */
+  onTeamLabelInput(el){
+    const uid = el && el.dataset ? el.dataset.tmLabel : '';
+    if (!uid) return;
+    const v = String(el.value || '').trim();
+    const p = rolePresets().find(x => x.label === v);
+    if (!p) return;
+    const sel = document.querySelector('[data-tm-perm="' + uid + '"]');
+    if (!sel || sel.disabled) return;
+    sel.value = (p.key === 'admin') ? 'admin' : pinPermValueForPreset(p);
+  },
+  onTeamPermChange(el){
+    const uid = el && el.dataset ? el.dataset.tmPerm : '';
+    if (!uid) return;
+    const labelEl = document.querySelector('[data-tm-label="' + uid + '"]');
+    if (labelEl && labelEl.readOnly) return;
+    const row = el.closest ? el.closest('.tm-row') : null;
+    if (row) row.classList.remove('tm-dirty');
+  },
+  async saveTeamMember(uidStr){
+    if (!guard('admin')) return;
+    const c = collabState();
+    const uid = String(uidStr || '');
+    const m = (c.members || []).find(x => x.uid === uid);
+    if (!m) { toast('팀원 정보를 찾을 수 없습니다 — 잠시 후 다시 시도해 주세요'); return; }
+    const labelEl = document.querySelector('[data-tm-label="' + uid + '"]');
+    const permEl = document.querySelector('[data-tm-perm="' + uid + '"]');
+    const permVal = permEl ? String(permEl.value || 'viewer') : 'viewer';
+    let label = String(labelEl ? labelEl.value : '').trim().slice(0, 20);
+    const isSelf = !!(c.uid && uid === c.uid);
+    const wasAdmin = memberRoleKey(m) === 'admin' || m.role === 'admin' || m.role === 'president';
+    // 안전장치: 회장 본인을 스스로 강등·삭제하는 실수 차단
+    if (isSelf && wasAdmin && permVal !== 'admin') {
+      toast('👑 회장님 본인은 권한을 내릴 수 없어요 — 다른 팀원을 먼저 회장 (관리자)으로 바꾼 뒤에 변경해 주세요');
+      if (permEl) permEl.value = 'admin';
+      return;
+    }
+    if (permVal === 'admin') {
+      // 회장 (관리자) 권한 = 직책도 회장(관리자) 프리셋으로 (회장 프리셋 이름은 직위 관리에서 바꾼 그대로)
+      label = adminLabel();
+    }
+    if (!label) { toast('직책 이름을 입력해 주세요'); if (labelEl) labelEl.focus(); return; }
+    const f = teamPermFields(permVal);
+    const list = rolePresets();
+    let preset = null;
+    for (let i = 0; i < list.length; i++) { if (list[i].label === label) { preset = list[i]; break; } }
+    if (permVal !== 'admin' && preset && preset.key === 'admin') {
+      toast('회장 (관리자) 직책은 회장 (관리자) 권한으로만 둘 수 있어요 — 다른 직책을 입력하거나 권한을 [회장 (관리자)]로 골라 주세요');
+      if (permEl) permEl.value = 'admin';
+      return;
+    }
+    if (permVal === 'admin') preset = adminPreset();
+    let autoAdded = false;
+    if (!preset) {
+      let seq = 0, key = '';
+      do { seq++; key = 'r_' + (Date.now().toString(36) + seq + Math.random().toString(36).slice(2, 4)).slice(-12); } while (presetByKey(key));
+      preset = { key: key, label: label, permissionRole: f.role === 'editor' ? 'editor' : 'viewer', canAudit: f.canAudit, maskSensitive: f.maskSensitive, builtin: false };
+      const idx = list.findIndex(x => x.key === 'pending');
+      if (idx >= 0) list.splice(idx, 0, preset); else list.push(preset);
+      autoAdded = true;
+    }
+    const patch = { role: f.role, roleLabel: label, roleName: label, presetKey: preset.key, canAudit: f.canAudit, maskSensitive: f.maskSensitive, status: 'active' };
+    const who = m.displayName || m.email || uid;
+    if (collabRt.db && collabRt.sdk) {
+      try {
+        // 한 번의 updateDoc 으로 직책·권한 6필드(+status)를 즉시 갱신 — 상대방 기기의 subscribeMember 실시간 구독으로 바로 반영
+        await collabRt.sdk.updateDoc(collabRt.sdk.doc(collabRt.db, orgDocPath(c.orgId), 'members', uid), patch);
+      } catch (e) { handleCollabError(e, '팀원 직책·권한을 저장하지 못했습니다'); return; }
+    }
+    c.members = (c.members || []).map(x => x.uid === uid ? Object.assign({}, x, patch) : x);
+    if (autoAdded) syncRolePresetsToRemote();
+    logAudit(autoAdded ? '직위 추가·팀원 변경' : '팀원 변경', who + ' → [' + label + '] (' + f.label + ')');
+    save({remote: true}); render();
+    toast('✅ ' + who + '님을 [' + label + '] · ' + f.label + (autoAdded ? ' (새 직책이 직위 프리셋에 추가됨)' : '') + '(으)로 바꿨어요 — 상대방 화면에 바로 적용됩니다');
+  },
   /* ---------- v1.2.4 직위(역할) 프리셋 수정·추가·삭제 ---------- */
   saveRolePreset(key){
     if (!guard('admin')) return;
@@ -5170,7 +5373,12 @@ window.Council = {
     pinPermOptions: pinPermOptions,
     pinPermFields: pinPermFields,
     setSdkOverride: function(sdk){ fbSdkOverride = sdk || null; collabRt.sdk = null; },
-    resetCollabRuntime: function(){ fbSdkOverride = null; collabRt.sdk = null; collabRt.auth = null; collabRt.db = null; collabRt.app = null; collabRt.orgId = ''; collabRt.invitesLoadedKey = ''; }
+    /* v1.3.2: 검증·복구용 — 실시간 데이터 구독을 해제했다가 subscribeData() 로 다시 건다 */
+    resubscribeData: function(){ collabUnsubscribeData(); subscribeData(); },
+    canListMembers: function(){ return canListMembers(); },
+    teamPermOptions: teamPermOptions,
+    saveTeamMember: function(uid){ return App.saveTeamMember(uid); },
+    resetCollabRuntime: function(){ collabUnsubscribeAll(); fbSdkOverride = null; collabRt.sdk = null; collabRt.auth = null; collabRt.db = null; collabRt.app = null; collabRt.orgId = ''; collabRt.invitesLoadedKey = ''; }
   },
   /* v1.2.3 최신 버전 새로고침 · 새 버전 감지 */
   refresh: {

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""학생회 자동화 v1.3.1 — Playwright 헤드리스 전수 검증 (verify_v122_autofill.py)
+"""학생회 자동화 v1.3.2 — Playwright 헤드리스 전수 검증 (verify_v122_autofill.py)
 
 검증 범위
-  A. 부팅·버전(v1.3.1)·서비스워커 캐시(my-council-app-v1.3.1)·기본 다크·color-scheme
+  A. 부팅·버전(v1.3.2)·서비스워커 캐시(my-council-app-v1.3.2)·기본 다크·color-scheme
   B. 다크모드 입력칸 가독성: 이메일·비밀번호·팀 ID·초대 코드·firebaseConfig 칸의
      계산된 글자색/배경색/캐럿/플레이스홀더 색과 WCAG 대비(≥ 4.5) · 흰 배경 아님
      + -webkit-autofill CSS 규칙 존재(다크: var(--bg-input) inset + #f8fafc !important + color-scheme dark)
@@ -220,9 +220,9 @@ def main():
         browser = pw.chromium.launch()
 
         # =====================================================================
-        # A. 부팅 · 버전(v1.3.1) · 캐시 · 기본 다크
+        # A. 부팅 · 버전(v1.3.2) · 캐시 · 기본 다크
         # =====================================================================
-        print("\n[A] 부팅 · 버전(v1.3.1) · 서비스워커 캐시 · 기본 다크/color-scheme")
+        print("\n[A] 부팅 · 버전(v1.3.2) · 서비스워커 캐시 · 기본 다크/color-scheme")
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, timezone_id="Asia/Seoul",
                                   locale="ko-KR", color_scheme="light")
         ctx.grant_permissions(["clipboard-read", "clipboard-write"])
@@ -232,13 +232,13 @@ def main():
             page.goto(base, wait_until="load")
             page.wait_for_function("() => window.__councilReady === true", timeout=8000)
             page.wait_for_timeout(300)
-            check("A1 타이틀·하단 버전 v1.3.1·Council.version v1.3.1",
-                  "학생회 자동화" in page.title() and page.locator("#version").inner_text().strip() == "v1.3.1"
-                  and page.evaluate("Council.version") == "v1.3.1",
+            check("A1 타이틀·하단 버전 v1.3.2·Council.version v1.3.2",
+                  "학생회 자동화" in page.title() and page.locator("#version").inner_text().strip() == "v1.3.2"
+                  and page.evaluate("Council.version") == "v1.3.2",
                   (page.title(), page.locator("#version").inner_text(), page.evaluate("Council.version")))
             sw_txt = (ROOT / "sw.js").read_text(encoding="utf-8")
-            check("A2 sw.js CACHE_NAME = \"my-council-app-v1.3.1\"",
-                  'CACHE_NAME = "my-council-app-v1.3.1"' in sw_txt, sw_txt[:120])
+            check("A2 sw.js CACHE_NAME = \"my-council-app-v1.3.2\"",
+                  'CACHE_NAME = "my-council-app-v1.3.2"' in sw_txt, sw_txt[:120])
             ensure = page.evaluate("""async () => {
               if (!('serviceWorker' in navigator)) return 'no-sw';
               try { const reg = await navigator.serviceWorker.getRegistration(); return reg ? 'registered' : 'none'; } catch (e) { return String(e); }
