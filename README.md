@@ -1,9 +1,10 @@
-# 학생회 자동화 v1.3.3 — 정적 PWA (학생회 사업·예산·감사 관리 + Firebase 팀 공유)
+# 학생회 자동화 v1.3.4 — 정적 PWA (학생회 사업·예산·감사 관리 + Firebase 팀 공유)
 
 > 정본 근거: `work/student_council_ocr/student_council_automation_blueprint.md`, `work/student_council_ocr/student_council_rules_and_forms.md`
 > 미라클(`@choiuyeong340`)과 의논한 실무 포인트(실수 3가지·아이디어 5가지·2026 사업 3건 역검증)를 규정·K-YOULIFE 필드와 합쳐 넣었다.
 
 **유지비 0원 · 서버 없음 · 로컬 저장(localStorage) 기본 · 규칙팩 JSON 분리 · 오프라인 동작**
+**v1.3.4 추가: 오프라인 우선(Cache-First) · 1클릭 전체 백업/복원 · 예비 주소** — 주 서버(GitHub Pages)가 404·5xx·오프라인·정지여도 이미 설치한 사람은 **캐시로 앱을 100% 그대로 열고 조회·작업**한다. `sw.js` 를 **Cache-First(Stale-While-Revalidate)** 로 바꿔 캐시에 정상 응답이 있으면 즉시 반환하고 조용히 최신본을 확인하되, **`res.ok && res.status === 200`(HTML 은 `content-type: text/html`) 일 때만 캐시를 교체**해 404/5xx 오류 페이지로 정상 캐시를 절대 덮어쓰지 않는다. `🔄 최신 버전으로 새로고침` 은 **서버에 200 OK(진짜 HTML)가 확인될 때만** 캐시를 바꾸도록 안전 가드를 넣었다(오프라인·404·500·비HTML 200 이면 캐시를 지우지 않고 친절 토스트만). 주 서버 장애·오프라인 시 헤더 아래 **조용한 배너 `📡 오프라인 모드로 계속 쓸 수 있어요`** (+ 등록한 예비 주소가 있으면 **`예비 주소로 열기 ↗`** 버튼). `④ 설정` 상단 **`🛡️ 전체 백업·복원`** 카드에 **`💾 전체 백업 (JSON)` / `📂 백업 불러오기`** 1클릭 버튼과 **예비 주소(Fallback URL)** 입력칸(기본 빈 칸 · `https://` 검증). `firebaseConfig` 는 체크해야 포함(기본 제외) · Gemini 키는 어느 쪽에도 담기지 않는다.
 **v1.3.3 추가: 1줄 짧은 초대 링크** — 우영님 “링크는 최소한으로 줄이고 깔끔하면 좋겠다” · “QR 코드 없이 짧은 단축 링크 (1줄 깔끔!)만”. 카톡 초대장의 긴 링크(`?join=…&code=…#cfg=…` 500자 안팎)를 무료 단축 서비스 **is.gd JSON API**(`https://is.gd/create.php?format=json&url=…`)로 줄여 **`링크: https://is.gd/xxxxxx` 1줄**로 바꿨다(실측: `Access-Control-Allow-Origin: *` → GitHub Pages 정적 앱의 브라우저 `fetch` 그대로 동작 · 301 `Location` 이 원래 링크의 `#cfg=<base64url>` 해시까지 그대로 보존 → 받는 사람 앱의 기존 승인번호 자동 채움 그대로 동작 · `format=simple` 은 CORS 헤더 없음 · tinyurl 은 ACAO=`https://tinyurl.com` 만 허용이라 미사용). 카톡 초대장 문구는 **`[팀] 초대장 / 직위 / 승인번호 / 링크: https://is.gd/… / (링크 누르고 이름+번호만 입력하면 끝!)` 5줄 초슬림**으로. 실패·오프라인(6초 타임아웃) 시 기존 긴 링크(`#cfg=`)로 **자동 폴백** + 카드 아래 작은 안내 1줄 `단축 링크 연결이 잠시 안 돼 기본 링크로 만들었어요.` · 한 번 만든 단축 링크는 `invites/{pin}.shortUrl`(선택 저장 · `firestore.rules` `inviteValid()` 는 추가 필드 허용 → **규칙 수정 없음**) · `c.shortLinks` 캐시 · `ui.lastPinInvite.shortUrl` 에 저장해 방금 만든 카드·활성 초대장 목록 `[📋 복사]` 에서 **다시 호출하지 않고 재사용** · 목록에 `🔗 https://is.gd/…` 1줄 표시 · 만드는 동안 버튼 `⏳ 짧은 링크 만드는 중…` 잠금 · `verify_v133_shortlink.py` **38/38 PASS** · `sw.js CACHE_NAME = my-council-app-v1.3.3`**
 **v1.3.2 수정+추가: ① 읽기 전용(viewer) 권한 오류 배지 수정 — `회장비서`(`viewer`, `canAudit:false`)로 승인번호 입장하면 화면·자료는 모두 정상인데 헤더 동기화 칩만 `🔴 권한 오류`로 표시되던 문제. 원인은 `firebase/firestore.rules` 의 `members/{uid}` 읽기 조건(`본인 || isAdmin || canAudit`)인데 `subscribeData()` 가 모든 역할에 `members` 컬렉션 전체 목록을 구독해 `permission-denied` 가 나고 `onErr → handleCollabError` 가 상태를 `error` 로 덮은 것. 이제 `members` 목록 구독은 `canAdmin() || canAuditRole()`(회장·총무부장·대의원 또는 `canAudit:true`)일 때만 시작하고 일반 열람은 본인 문서(`subscribeMember`)만 구독한다(역할이 viewer↔대의원/회장으로 바뀌면 자동 재구독/해제). `members` 목록에서만 `permission-denied` 가 나면 전체 상태(🟢 실시간 동기화 중)를 `🔴 권한 오류` 로 덮지 않도록 방어(다른 컬렉션의 권한 오류는 기존대로 표시) · ② **`👥 팀원 관리` 카드** — 회장(`canAdmin()`) 화면 ④ 설정 상단 `📨 초대장 만들기` 바로 아래에서 팀원별 **직책(입력·`rolePresets` 목록) + 권한(5종: 편집 가능(총무급)·열람·의견·감사(대의원급)·열람·의견(부회장급)·열람·자동 마스킹(교수님급)·회장(관리자)) + [변경] 버튼 1번** → `organizations/{orgId}/members/{uid}` 를 **`updateDoc` 한 번**으로 `role · roleLabel · roleName · presetKey · canAudit · maskSensitive · status:'active'` 즉시 갱신 → 상대방 기기는 `subscribeMember` 실시간 구독으로 **새로고침 없이 바로** 새 직책·권한 적용 · 없는 직책 이름은 `rolePresets` 에 자동 추가+`organizations/{orgId}.rolePresets` 동기화 · 본인(회장) 스스로 강등/삭제 차단 · `verify_v130_pin.py` 88/88 PASS(신규 V그룹 23항목) · `sw.js CACHE_NAME = my-council-app-v1.3.2` · `firebase/firestore.rules` 규칙 내용은 v1.3.0 그대로**
 **v1.3.1 핫픽스: 새로고침·재방문 뒤 저장된 로그인 세션 자동 복원 — v1.3.0 은 이메일·Google 로그인 회장(`c.uid` 저장·`authMode` '')이 새로고침하면 `init()` 의 자동 재연결 조건(`authMode==='anon' || !c.uid`)에 걸리지 않아 Firebase 가 열리지 않았고, 그 결과 `[✅ sajo2210@gmail.com님, 시작됐어요 · 회장 (관리자)]` 카드와 동시에 `📨 초대장 만들기` 카드가 실제 폼(직위 칩·입력칸·권한·만들기 버튼) 대신 `먼저 아래 [회장님 로그인 · 연결]에서 로그인하시면 승인번호를 만들 수 있어요` 안내로 되돌아갔다. 이제 `configured && config && !sim` 이면 로그인 방식과 무관하게 `startCollabAutoConnect()` 로 세션을 복원하고 auth 복원(uid 확정)·DB 준비 즉시 다시 렌더한다. 복원 중에는 카드에 `🔄 회장님 로그인 세션을 이어서 여는 중이에요…` 표시, 실패·로그아웃 상태에서만 로그인 안내. `[⚙️ 회장님 로그인 · 연결 열기]` 버튼은 `#foldAdvanced`·`#foldCollab` 두 `<details>` 를 모두 펼치고 `☁️ 팀 공유` 섹션으로 `scrollIntoView` + `summary` 포커스(기존 `window.scrollTo(0,0)` 때문에 화면 맨 위로 돌아가 안 열린 것처럼 보이던 문제 수정 · 세션이 끊긴 상태면 다시 연결 시도) · `verify_v130_pin.py` 에 재현 케이스 H(65/65 PASS) · `verify_v130_pin.py`·실서버 스모크 스크립트 버전 기대값 v1.3.1 · `sw.js CACHE_NAME = my-council-app-v1.3.1` · `firebase/firestore.rules` 규칙 내용은 v1.3.0 그대로
@@ -29,7 +30,7 @@ work/my-council-app/
                              + v1.2.2 자동완성(-webkit-autofill) 다크/라이트 가독성·입력칸 email/password 테마 스타일·모바일 초대 링크 슬림
                              + v1.2.1 원클릭 초대 링크(`#cfg=` base64url 자동 적용·자동 연결·손상 링크 처리)
                              + v1.2.0 A4 6줄·회비/학년도 롤오버·연간 배분·특별예산·주요 행사 6종·CSV·통장 대조·K-YOULIFE·AI 추천글·5개 역할)
-  sw.js                      서비스워커 (앱 셸 오프라인 캐시: my-council-app-v1.3.3 · message SKIP_WAITING · activate 는 my-council-app-* 캐시만 정리)
+  sw.js                      서비스워커 v1.3.4 (Cache-First·Stale-While-Revalidate · 캐시 my-council-app-v1.3.4 · 200 OK+text/html 일 때만 캐시 교체 · install 은 앱 셸 10개 모두 200 OK 필요 · SERVER_STATUS 메시지 · message SKIP_WAITING · activate 는 my-council-app-* 캐시만 정리)
   manifest.webmanifest       PWA 설치 정보 (standalone, 아이콘 192/512/SVG)
   icons/icon-192.png, icon-512.png, icon.svg
   presets/
@@ -49,6 +50,11 @@ work/my-council-app/
                              손상 링크 크래시 0·이미 로그인 안전 처리·390/1280 넘침 0·콘솔/페이지 오류 0)
   verify_v122_autofill.py    v1.2.2 자동완성 가독성·초대 링크 슬림 검증 (36개 항목: 다크/라이트 입력칸·
                              플레이스홀더·autofill CSS 규칙·WCAG 대비·390px 링크 칸 48px·전체 링크 복사·넘침 0·오류 0)
+  verify_v134_offline.py     v1.3.4 오프라인 우선·백업/복원·예비 주소 검증 (67개 항목: Cache-First sw.js 정적 검사·200 OK 가드·
+                             install allOk·_health/sw.js 미가로채기·정상 부팅 캐시 10개·④ 설정 백업 카드·예비 주소 https 검증 6종 거부·
+                             전체 백업(민감정보 기본 제외·체크 시 포함·Gemini 키 미포함)→전체 비우기→복원 라운드트립·기기 연결 보존·
+                             주 서버 404 정지 모사 새로고침 생존·배너+예비 주소 버튼·캐시 10개 보존(404 본문 미덮임)·🔄 안전 가드(404/500/비HTML 200)·
+                             404 중 행사 등록·저장·재오픈·서버 복귀·완전 오프라인 생존·배너 자동 해제·콘솔/페이지 오류 0)
   verify_v133_shortlink.py   v1.3.3 1줄 짧은 초대 링크 검증 (38개 항목: is.gd JSON API 실제 호출·CORS 실측·301 Location #cfg= 보존·
                              브라우저 fetch/이동 해시 유지·5줄 초슬림 문구·invites/{pin}.shortUrl 규칙 호환·재복사 재호출 0·
                              실패/잘못된 응답/오프라인 폴백+안내 1줄·캐시·loadInvites 수화·update({shortUrl})·390px 다크 넘침 0·오류 0)
@@ -71,6 +77,27 @@ work/my-council-app/
   LICENSE                    MIT License (© 2026 최우영)
   .nojekyll                  GitHub Pages 그대로 서빙용
 ```
+
+## 1.00e v1.3.4 — 오프라인 우선(Cache-First) · 1클릭 전체 백업/복원 · 예비 주소
+
+- **배경**: 2026-12-30 22:2x GitHub 계정 `sajo2210-star` 정지로 모든 `github.io` 앱이 404가 되면서, 이미 설치해 둔 사용자도 새로고침·재실행 시 앱을 못 여는 일이 생긴다. 서버가 다시 404가 되어도 **이미 받아 둔 앱(캐시)으로 계속 일할 수 있게** 구조를 바꿨다.
+- **① `sw.js` — Cache-First(Stale-While-Revalidate)**
+  - `fetch`: 같은 출처 GET → 캐시에 정상 응답이 있으면(`matchShell`, 내비게이션은 `?_v=` 검색어 무시·`./index.html` 폴백) **즉시 반환**하고, 백그라운드에서 `revalidate()` 로 조용히 최신본을 확인한다.
+  - **캐시 교체는 `isCacheable()` 통과 시에만**: `res.ok && res.status === 200` · `res.type` basic/default · HTML 요청이면 `content-type` 에 `text/html` 포함. **404/5xx·네트워크 오류·점검/오류 페이지로 기존 정상 캐시를 절대 덮어쓰지 않는다.**
+  - `install`: 앱 셸 10개를 하나씩 `cache: "reload"` 로 받아 **모두 200 OK** 일 때만 `skipWaiting` — 서버 장애 중 반쪽 설치로 기존 캐시를 대체하지 않는다(실패 시 이전 워커 유지).
+  - 내비게이션으로 캐시를 새로 채우면 `fillShell()` 이 나머지 앱 셸(styles.css·app.js·아이콘·프리셋)도 이어서 채운다.
+  - 서버 상태가 바뀌면 열린 페이지에 `{type:'SERVER_STATUS', ok, status}` 메시지. `index.html?_health=…` 프로브와 `sw.js` 자체는 가로채지 않는다(항상 실제 서버 응답 확인).
+- **② `🔄` 새로고침 안전 가드 (`forceUpdateApp`)**: `probePrimaryServer()` 로 `./index.html?_health=…` 를 받아 **200 OK + `text/html`** 이 확인될 때만 SW 업데이트 → 캐시 정리 → 리로드. 오프라인은 기존 문구, 404/500/비HTML 200 은 `📡 서버에 연결할 수 없어요 — 지금 앱(캐시)은 그대로 두고 오프라인으로 계속 쓸 수 있어요` 토스트만 띄우고 **캐시·화면·localStorage 를 그대로 둔다**(`{ok:false, reason:'server_down', status}` 반환).
+- **③ 조용한 오프라인 배너**: 헤더 안 `#offlineBanner` — `📡 오프라인 모드로 계속 쓸 수 있어요` + 예비 주소가 저장돼 있으면 `예비 주소로 열기 ↗`(`target="_blank"`). `navigator.onLine` offline/online 이벤트 · 페이지 프로브 · SW `SERVER_STATUS` 로 자동 표시/해제. 배너가 뜨면 `.top.has-offline + .view` 여백으로 본문을 가리지 않는다.
+- **④ `④ 설정` 상단 `🛡️ 전체 백업·복원` 카드 (`#backupCard`, `#updateCard` 바로 아래)**
+  - `💾 전체 백업 (JSON)` → `council_backup_full_YYYY-MM-DD.json` (`schema: council-backup/1.0` · `state` 에 장부·행사·회비·할일·규칙팩·조직도·예산계획·예비 주소 등 **로컬 데이터 100%**).
+  - 민감정보: `☐ 🔐 팀 연결 설정(firebaseConfig)도 함께 담기` — **기본 꺼짐**(끄면 `config`·세션 uid/email 제거). Gemini API 키는 localStorage 별도 보관이라 어느 쪽에도 담기지 않는다.
+  - `📂 백업 불러오기` → 파일 선택 즉시 복원. 백업에 `firebaseConfig` 가 빠져 있고 지금 기기에 팀 연결 설정이 있으면 **그 연결은 그대로 유지**한다.
+  - `🌐 예비 주소 (선택)` 입력칸 + `💾 저장` / `지우기` — 빈 칸 기본 · `https://` + 점 있는 호스트만 허용(잘못된 주소는 저장 거부 토스트).
+- **버전**: `APP_VERSION v1.3.4` · `index.html` 푸터 v1.3.4 · `sw.js CACHE_NAME = my-council-app-v1.3.4` · `styles.css` `.offline-banner`·`.top.has-offline + .view`·`.backup-card` 추가 · `firebase/firestore.rules` 변경 없음.
+- **검증**: `verify_v134_offline.py` **67/67 PASS** — A 정적 검사 13 · B 정상 부팅 5 · C 백업 카드·예비 주소 10(잘못된 주소 6종 거부) · D 전체 백업→비우기→복원 라운드트립 12 · E **주 서버 404(계정 정지 모사) 생존 18**(캐시로 100% 오픈·배너+예비 주소 버튼·캐시 10개 보존·🔄 404/500/비HTML 200 안전 가드·404 중 행사 등록·저장·재오픈·200 복귀 시 정상) · F 완전 오프라인 생존 7 · G 콘솔/페이지 오류 0(404·오프라인 모사 중 예상된 `Failed to load resource` 5건만 정상 분류).
+  회귀: `verify_v130_pin.py` 88/88 · `verify_v124_role_invite.py` 53/53 · `verify_v123_refresh.py` 50/50 · `verify_v120.py` 188/188 · `verify_v110_collab.py` 101/101 · `verify_v121_invite.py` 53/53 · `verify_v122_autofill.py` 36/36 · `verify_v100.py` 114/115(미통과 1건은 기준일 고정 기대값 F3 — v1.3.3 기준선과 동일) · `verify_v133_shortlink.py` 37/38(미통과 1건 B8 은 외부 is.gd 라이브 리다이렉트 — 기준선과 동일) · 실서버 스모크 `work/verify_council_live_smoke.py` **72/72**(`COUNCIL_SMOKE_URL` 로컬 서빙 대체 실행 · GitHub 계정 정지로 라이브 확인은 대기).
+- **산출물**: `tool-results/pwa_council_v134_offline_banner_390_dark.png`(404 상태 · 오프라인 배너 + 예비 주소 버튼) · `tool-results/pwa_council_v134_backup_card_390_dark.png`(④ 설정 · 전체 백업·복원 카드 + 예비 주소) · `tool-results/pwa_council_v134_offline_results.json`.
 
 ## 1.00d v1.3.3 — 1줄 짧은 초대 링크 (is.gd · CORS 실측 · 실패 시 긴 링크 자동 폴백)
 
@@ -361,6 +388,10 @@ cd work && ./pw my-council-app/verify_v123_refresh.py
 # v1.2.4 검증 (직위 지정 초대·자동 부여·커스텀 직위 추가/수정/삭제·3단계 가이드 기본 접힘·새 하단 탭바·
 # firestore.rules invites/멤버 생성 규칙·390/1280 넘침 0·콘솔/페이지 오류 0)
 cd work && ./pw my-council-app/verify_v124_role_invite.py
+
+# v1.3.4 검증 (오프라인 우선 Cache-First sw.js · 200 OK 가드 · ④ 설정 1클릭 전체 백업/복원 · 예비 주소 ·
+# 주 서버 404 정지 모사 생존 · 🔄 안전 가드 · 완전 오프라인 생존 · 백업 라운드트립 · 콘솔/페이지 오류 0)
+cd work && ./pw my-council-app/verify_v134_offline.py
 
 # v1.3.3 검증 (1줄 짧은 초대 링크: is.gd JSON API 실제 호출·CORS 실측·301 Location #cfg= 보존·5줄 초슬림 문구·
 # invites/{pin}.shortUrl 규칙 호환·재복사 재호출 0·실패/오프라인 폴백+안내 1줄·캐시·loadInvites 수화·390px 다크 넘침 0·오류 0)

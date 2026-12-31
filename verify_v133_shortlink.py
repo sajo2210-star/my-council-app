@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""학생회 자동화 v1.3.3 — 1줄 짧은 초대 링크 검증 (Playwright 헤드리스 + 실제 is.gd 실측)
+"""학생회 자동화 v1.3.4 — 1줄 짧은 초대 링크 검증 (Playwright 헤드리스 + 실제 is.gd 실측)
 
 검증 범위
-  A. 정적 검사 — APP_VERSION v1.3.3 · sw.js CACHE_NAME my-council-app-v1.3.3 · index.html 푸터 v1.3.3
+  A. 정적 검사 — APP_VERSION v1.3.4 · sw.js CACHE_NAME my-council-app-v1.3.4 · index.html 푸터 v1.3.4
      · is.gd JSON API(create.php?format=json&url= · mode:'cors' · AbortController 6초 타임아웃)
      · 초슬림 문구 5줄 템플릿 · 폴백 안내 문구 · firestore.rules inviteValid() 추가 필드 허용(hasOnly 없음)
   B. 실제 단축 서비스 실측 — is.gd 에 실제 HTTP 호출 → JSON {shorturl} · 301 Location 이 원래 링크 전체를 보존
@@ -118,11 +118,11 @@ def main():
     idx_txt = (ROOT / "index.html").read_text(encoding="utf-8")
     css_txt = (ROOT / "styles.css").read_text(encoding="utf-8")
     rules_txt = (ROOT / "firebase" / "firestore.rules").read_text(encoding="utf-8")
-    check("A1 버전 v1.3.3 — app.js APP_VERSION · index.html #version · sw.js CACHE_NAME",
-          "const APP_VERSION = 'v1.3.3';" in app_txt and '<span id="version">v1.3.3</span>' in idx_txt
-          and 'const CACHE_NAME = "my-council-app-v1.3.3";' in sw_txt,
-          ("const APP_VERSION = 'v1.3.3';" in app_txt, '<span id="version">v1.3.3</span>' in idx_txt, 'my-council-app-v1.3.3' in sw_txt))
-    check("A2 app.js v1.3.3 구현 — SHORTLINK_SERVICE is.gd/create.php · format=json · mode:'cors' · AbortController 타임아웃 · credentials omit · no-store",
+    check("A1 버전 v1.3.4 — app.js APP_VERSION · index.html #version · sw.js CACHE_NAME",
+          "const APP_VERSION = 'v1.3.4';" in app_txt and '<span id="version">v1.3.4</span>' in idx_txt
+          and 'const CACHE_NAME = "my-council-app-v1.3.4";' in sw_txt,
+          ("const APP_VERSION = 'v1.3.4';" in app_txt, '<span id="version">v1.3.4</span>' in idx_txt, 'my-council-app-v1.3.4' in sw_txt))
+    check("A2 app.js v1.3.4 구현 — SHORTLINK_SERVICE is.gd/create.php · format=json · mode:'cors' · AbortController 타임아웃 · credentials omit · no-store",
           all(x in app_txt for x in [
               "const SHORTLINK_SERVICE = 'https://is.gd/create.php';", "const SHORTLINK_TIMEOUT_MS = 6000;",
               "'?format=json&url=' + encodeURIComponent(target)", "mode: 'cors'", "credentials: 'omit'", "cache: 'no-store'",
@@ -284,8 +284,8 @@ def main():
             pc.wait_for_timeout(350)
             c0 = pc.evaluate("""() => ({ver: Council.version, chip: (document.querySelector('#pinInviteChips [data-pin-role="editor"]') || {}).textContent || '',
               btn: (document.getElementById('btnCreatePinInvite') || {}).textContent || ''})""")
-            check("C0 ④ 설정 [📨 초대장 만들기] 카드 v1.3.3 · 기본 직위 총무부장 · [📨 초대장 + 6자리 번호 만들기]",
-                  c0["ver"] == "v1.3.3" and "총무부장" in c0["chip"] and c0["btn"].strip() == "📨 초대장 + 6자리 번호 만들기", c0)
+            check("C0 ④ 설정 [📨 초대장 만들기] 카드 v1.3.4 · 기본 직위 총무부장 · [📨 초대장 + 6자리 번호 만들기]",
+                  c0["ver"] == "v1.3.4" and "총무부장" in c0["chip"] and c0["btn"].strip() == "📨 초대장 + 6자리 번호 만들기", c0)
 
             pc.click("#btnCreatePinInvite")
             pc.wait_for_timeout(120)  # 스텁 350ms 지연 중 — 버튼 잠금 확인

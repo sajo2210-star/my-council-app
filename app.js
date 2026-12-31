@@ -1,5 +1,15 @@
 /* =====================================================================
-   학생회 자동화 v1.3.3 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   학생회 자동화 v1.3.4 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   v1.3.4 (오프라인 우선 · 1클릭 전체 백업/복원 · 예비 주소):
+           · sw.js 를 Cache-First(Stale-While-Revalidate) 로 — 주 서버가 404·5xx·오프라인·정지여도 이미 설치한 사용자는
+             캐시로 앱을 100% 그대로 열고 조회·작업한다. 캐시 교체는 res.ok && res.status===200 (HTML 은 text/html) 일 때만.
+           · 🔄 새로고침(forceUpdateApp) 안전 가드: 서버에 200 OK(진짜 HTML)가 확인될 때만 캐시 교체 · 오프라인·404·5xx 면
+             캐시를 지우지 않고 그대로 둔 채 친절 토스트만 → 앱이 빈 화면이 되지 않는다.
+           · 주 서버 장애·오프라인 시 헤더 아래 조용한 배너 '📡 오프라인 모드로 계속 쓸 수 있어요' (+ 등록한 예비 주소가 있으면
+             [예비 주소로 열기 ↗] 버튼). 서버 상태는 페이지 프로브(index.html?_health=) + SW 의 SERVER_STATUS 메시지로 확인.
+           · ④ 설정 상단 [🛡️ 전체 백업·복원] 카드 — [💾 전체 백업 (JSON)] / [📂 백업 불러오기] 1클릭
+             (장부·행사·회비·할일·규칙팩·예비 주소 등 로컬 데이터 100% · firebaseConfig 는 체크해야 포함 · Gemini 키는 어느 쪽에도 미포함).
+           · 예비 주소(Fallback URL) 선택 입력·저장 칸(https:// 검증 · 기본 빈 칸).
    v1.3.3 (1줄 짧은 초대 링크): 카톡 초대장의 긴 링크(?join=&code=#cfg=…)를 1줄 단축 링크(https://is.gd/xxxxxx)로
            · 무료 단축 서비스 실측(2026-12-30): is.gd JSON API(create.php?format=json&url=…) = Access-Control-Allow-Origin: * + JSON shorturl
              → GitHub Pages 정적 앱의 브라우저 fetch 로 동작 확인 · 301 Location 이 원래 링크의 #cfg= 해시까지 그대로 보존
@@ -50,7 +60,7 @@
 (function () {
 'use strict';
 
-const APP_VERSION = 'v1.3.3';
+const APP_VERSION = 'v1.3.4';
 const APP_CACHE_PREFIX = 'my-council-app-';
 const STORAGE_KEY = 'council_app_v1_state';
 const APP_BASE_URL = 'https://sajo2210-star.github.io/my-council-app/';
@@ -579,7 +589,7 @@ function freshState(rulepack){
   return {
     version: 1, onboarded: false, seq: 1,
     rulepack: deepClone(rulepack || DEFAULT_RULEPACK),
-    settings: { deviceName: guessDevice(), dark: true, maskView: false, bankBalance: null, lastSavedAt: '', rolePresets: normalizeRolePresets(null), budgetPlan: { carryover: 0, headcounts: {}, allocations: {} }, collab: freshCollab() },
+    settings: { deviceName: guessDevice(), dark: true, maskView: false, bankBalance: null, lastSavedAt: '', fallbackUrl: '', rolePresets: normalizeRolePresets(null), budgetPlan: { carryover: 0, headcounts: {}, allocations: {} }, collab: freshCollab() },
     org: [], events: [], docs: [], receipts: [], ledger: [], tasks: [], taskDone: {}, audits: [], notices: [], comments: []
   };
 }
@@ -589,6 +599,7 @@ function normalizeState(s){
   out.rulepack = deepMerge(deepClone(DEFAULT_RULEPACK), (s && s.rulepack) || {});
   out.settings = Object.assign(base.settings, (s && s.settings) || {});
   out.settings.rolePresets = normalizeRolePresets(out.settings.rolePresets);
+  if (typeof out.settings.fallbackUrl !== 'string') out.settings.fallbackUrl = '';
   if (typeof out.settings.dark !== 'boolean') out.settings.dark = true; // v1.2.1: 기본 테마 = 다크 (직접 라이트를 고른 경우만 light 유지)
   out.settings.collab = Object.assign(freshCollab(), (s && s.settings && s.settings.collab) || {});
   if (!Array.isArray(out.settings.collab.invites)) out.settings.collab.invites = [];
@@ -2435,6 +2446,7 @@ function viewSettings(){
   html += pinJoinCardHTML();
   if (canAdmin() && !joined0) html += inviteMakerCardHTML();
   html += updateCardHTML();
+  html += backupCardHTML(); // v1.3.4: 찾기 쉬운 1클릭 전체 백업·복원 + 예비 주소
   html += '<details class="fold" id="foldRule"><summary>🧩 규칙팩 (범용 · JSON)</summary><div class="body">' +
     (canAdmin() ? '' : '<div class="tiny muted" id="ruleReadOnlyNote" style="margin-bottom:6px">🔒 규칙팩 수정·가져오기·기본값 복원은 관리자(회장)만 할 수 있습니다. (현재: ' + esc(roleMeta().label) + ')</div>') +
     '<div class="tiny muted" style="margin-bottom:6px">학과명·기한·회비·금지 품목·감사 시기만 바꾸면 다른 학과 학생회에도 그대로 씁니다. 바꾸면 즉시 반영·자동 저장됩니다.</div>' +
@@ -2541,7 +2553,31 @@ function updateCardHTML(){
       '<span class="tiny muted" id="updateHint">' + (swState.updateAvailable ? '🆕 새 버전이 있어요 — 아래 버튼을 눌러 주세요' : '새 버전이 나오면 자동으로 알려 드려요') + '</span>' +
     '</div>' +
     '<button class="btn primary block" id="btnSettingsRefresh" onclick="App.forceUpdateApp()" aria-label="최신 버전으로 새로고침 · 최신 버전 확인" title="최신 버전으로 새로고침" aria-busy="false">🔄 최신 버전으로 새로고침</button>' +
-    '<div class="tiny muted" style="margin-top:5px">행사·장부·팀 공유 설정 · 테마 등 이 기기에 저장된 자료는 그대로 두고 <b>앱 파일·캐시만</b> 새로 받아요. 오프라인일 때는 실행되지 않아요.</div>' +
+    '<div class="tiny muted" style="margin-top:5px">행사·장부·팀 공유 설정 · 테마 등 이 기기에 저장된 자료는 그대로 두고 <b>앱 파일·캐시만</b> 새로 받아요. <b>서버에 200 OK가 확인될 때만</b> 바꾸고, 오프라인·서버 장애(404) 때는 지금 앱을 그대로 둬요.</div>' +
+    '</div>';
+}
+/* v1.3.4 ④ 설정 — 찾기 쉬운 1클릭 전체 백업·복원 + 예비 주소 (관리자·로컬 모드) */
+function backupCardHTML(){
+  if (!canAdmin()) return '';
+  const fbUrl = getFallbackUrl();
+  const fbOk = !!fbUrl && validateFallbackUrl(fbUrl).ok;
+  return '<div class="card backup-card" id="backupCard">' +
+    '<div class="row" style="justify-content:space-between;margin-bottom:6px">' +
+      '<span class="small"><b>🛡️ 전체 백업·복원</b> <span class="badge blue" id="backupVersionBadge">' + APP_VERSION + '</span></span>' +
+      '<span class="tiny muted" id="backupHint">1번 누르면 파일 1개로 전부 저장</span>' +
+    '</div>' +
+    '<div class="row backup-actions">' +
+      '<button class="btn primary grow" id="btnFullBackup" onclick="App.exportFullBackup()" title="장부·행사·회비·할일·설정을 JSON 파일 1개로 저장">💾 전체 백업 (JSON)</button>' +
+      '<button class="btn grow" id="btnFullRestore" onclick="App.importFullBackup()" title="백업 JSON 파일을 골라 그대로 되돌리기">📂 백업 불러오기</button>' +
+    '</div>' +
+    '<label class="row backup-opt" for="chkBackupCollab"><input type="checkbox" id="chkBackupCollab"><span class="tiny muted">🔐 팀 연결 설정(firebaseConfig)도 함께 담기 — 민감 정보라 기본은 꺼 둬요 (Gemini 키는 어느 쪽에도 담지 않아요)</span></label>' +
+    '<div class="sub">🌐 예비 주소 (선택 · 주 서버가 404·정지일 때 대신 열 주소)</div>' +
+    '<div class="row">' +
+      '<input type="url" id="fallbackUrlInput" class="grow" inputmode="url" placeholder="https://... (비워 두면 안 씀)" value="' + esc(fbUrl) + '" autocomplete="off" spellcheck="false" onkeydown="if(event.key===\'Enter\'){App.saveFallbackUrl();}">' +
+      '<button class="btn sm primary" id="btnSaveFallback" onclick="App.saveFallbackUrl()">💾 저장</button>' +
+      (fbUrl ? '<button class="btn sm" id="btnClearFallback" onclick="App.clearFallbackUrl()">지우기</button>' : '') +
+    '</div>' +
+    '<div class="tiny muted" id="fallbackNote" style="margin-top:4px">' + (fbOk ? '✅ 예비 주소 저장됨 — 오프라인 배너의 [예비 주소로 열기]로 열 수 있어요.' : 'https:// 로 시작하는 주소만 저장돼요. 비워 두면 이 기능은 쓰지 않아요.') + '</div>' +
     '</div>';
 }
 function onboardingHTML(){
@@ -3904,6 +3940,108 @@ function toast(msg){
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
 }
 
+/* ============================ v1.3.4 오프라인 우선 · 1클릭 전체 백업/복원 · 예비 주소 ============================ */
+const BACKUP_SCHEMA = 'council-backup/1.0';
+const SERVER_DOWN_UPDATE_MSG = '📡 서버에 연결할 수 없어요 — 지금 앱(캐시)은 그대로 두고 오프라인으로 계속 쓸 수 있어요';
+const netState = { offline: false, serverOk: true, serverStatus: 200, lastProbe: 0, probing: false };
+
+function getFallbackUrl(){
+  try { return (st && st.settings && st.settings.fallbackUrl) ? String(st.settings.fallbackUrl) : ''; } catch (e) { return ''; }
+}
+function validateFallbackUrl(raw){
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s) return { ok: true, url: '', empty: true };
+  if (s.length > 500) return { ok: false, error: '주소가 너무 길어요 (500자까지)' };
+  if (!/^https:\/\//i.test(s)) return { ok: false, error: 'https:// 로 시작하는 주소만 저장할 수 있어요' };
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'https:' || !u.hostname || u.hostname.indexOf('.') < 0) return { ok: false, error: '주소 형식을 확인해 주세요 (예: https://내주소.github.io/my-council-app/)' };
+  } catch (e) { return { ok: false, error: '주소 형식을 확인해 주세요' }; }
+  return { ok: true, url: s };
+}
+/* 조용한 오프라인 배너 — 주 서버가 404·오프라인이어도 앱은 그대로 쓸 수 있다는 안내 (+ 예비 주소가 있으면 열기 버튼) */
+function setOfflineBanner(show){
+  const el = document.getElementById('offlineBanner');
+  const top = document.getElementById('top');
+  if (el) el.classList.toggle('hidden', !show);
+  if (top) top.classList.toggle('has-offline', !!show);
+  const fb = document.getElementById('btnFallbackOpen');
+  const url = getFallbackUrl();
+  const fbOk = !!url && validateFallbackUrl(url).ok;
+  if (fb) {
+    fb.classList.toggle('hidden', !(show && fbOk));
+    fb.setAttribute('href', fbOk ? url : '#');
+  }  const txt = document.getElementById('offlineBannerText');
+  if (txt) txt.textContent = '📡 오프라인 모드로 계속 쓸 수 있어요';
+}
+function updateNetState(patch){
+  if (patch) Object.assign(netState, patch);
+  if (isAppOffline()) netState.offline = true;
+  setOfflineBanner(!!(netState.offline || netState.serverOk === false));
+  return Object.assign({}, netState);
+}
+/* 주 서버 상태 확인 — SW 를 거치지 않고(index.html?_health= 는 서비스워커가 가로채지 않음) 실제 서버 응답을 본다 */
+async function probePrimaryServer(){
+  if (isAppOffline()) return { ok: false, reason: 'offline', status: 0 };
+  try {
+    const res = await fetch('./index.html?_health=' + Date.now(), { cache: 'no-store' });
+    const ct = String(res.headers.get('content-type') || '').toLowerCase();
+    const ok = !!(res && res.ok && res.status === 200 && ct.indexOf('text/html') !== -1);
+    return { ok: ok, reason: ok ? '' : 'server', status: res ? res.status : 0 };
+  } catch (e) {
+    return { ok: false, reason: isAppOffline() ? 'offline' : 'network', status: 0 };
+  }
+}
+async function refreshServerStatus(){
+  if (netState.probing) return null;
+  netState.probing = true;
+  try {
+    const p = await probePrimaryServer();
+    netState.lastProbe = Date.now();
+    if (p.reason === 'offline') updateNetState({ offline: true, serverOk: false, serverStatus: 0 });
+    else updateNetState({ offline: false, serverOk: !!p.ok, serverStatus: p.status });
+    return p;
+  } finally { netState.probing = false; }
+}
+/* 전체 백업 JSON — 로컬 데이터 100% (firebaseConfig 는 체크했을 때만 · Gemini 키는 localStorage 별도라 어느 쪽에도 담기지 않음) */
+function buildFullBackup(includeCollab){
+  const copy = deepClone(st);
+  if (!includeCollab && copy.settings && copy.settings.collab) {
+    const c = copy.settings.collab;
+    c.config = null; c.configured = false; c.status = 'local'; c.statusMsg = '';
+    c.uid = ''; c.email = ''; c.displayName = ''; c.authMode = ''; c.sim = '';
+  }
+  return {
+    schema: BACKUP_SCHEMA,
+    kind: 'full-backup',
+    title: '학생회 자동화 전체 백업 (장부·행사·회비·할일·규칙팩·예비 주소)',
+    exportedAt: todayStr(),
+    appVersion: APP_VERSION,
+    includesCollab: !!includeCollab,
+    sensitiveExcluded: !includeCollab,
+    state: copy
+  };
+}
+function restoreFullBackup(j){
+  const src = (j && typeof j === 'object' && j.state && typeof j.state === 'object') ? j.state : null;
+  if (!src) throw new Error('백업 파일에 state 가 없습니다');
+  const prevCollab = (st && st.settings && st.settings.collab) ? deepClone(st.settings.collab) : null;
+  const next = normalizeState(deepClone(src));
+  next.onboarded = true;
+  const nc = next.settings.collab;
+  // 백업에 firebaseConfig(민감정보)가 빠져 있고 지금 기기에 팀 연결 설정이 있으면 그 연결은 그대로 유지한다
+  if (prevCollab && prevCollab.config && !(nc && nc.config)) {
+    nc.config = prevCollab.config; nc.configured = prevCollab.configured; nc.orgId = prevCollab.orgId; nc.orgName = prevCollab.orgName;
+    nc.uid = prevCollab.uid; nc.email = prevCollab.email; nc.displayName = prevCollab.displayName; nc.authMode = prevCollab.authMode;
+    nc.role = prevCollab.role; nc.roleLabel = prevCollab.roleLabel; nc.presetKey = prevCollab.presetKey;
+    nc.status = prevCollab.status; nc.statusMsg = prevCollab.statusMsg;
+  }
+  st = next;
+  ui.tab = 'events'; ui.eventId = null; ui.openSteps = new Set(); ui.editingReceipt = null; ui.bankRecon = null; ui.bankReconFile = '';
+  save(); render();
+  return true;
+}
+
 /* ============================ v1.2.3 최신 버전 새로고침 · 새 버전 자동 감지 ============================ */
 const swState = { reg: null, updating: false, updateAvailable: false };
 const OFFLINE_UPDATE_MSG = '오프라인 상태라 업데이트할 수 없어요 — 인터넷에 연결된 뒤 다시 눌러 주세요';
@@ -3964,7 +4102,7 @@ function cleanRefreshParam(){
   } catch (e) {}
 }
 
-/* 1탭 새로고침: SW 업데이트 → 대기 중 SW SKIP_WAITING → my-council-app-* 캐시 삭제 → 즉시 리로드 */
+/* 1탭 새로고침: 서버 200 OK 확인(안전 가드) → SW 업데이트 → 대기 중 SW SKIP_WAITING → my-council-app-* 캐시 삭제 → 즉시 리로드 */
 async function forceUpdateApp(){
   if (swState.updating) return { ok: false, reason: 'busy' };
   if (isAppOffline()) {
@@ -3976,19 +4114,21 @@ async function forceUpdateApp(){
   let navigated = false;
   try {
     await sleep(320); // '확인 중…' 진행 상태를 화면에 보여 준다
-    // 1) 네트워크 확인 — 끊겨 있으면 캐시를 지우지 않는다 (앱이 빈 화면이 되지 않게)
-    let online = !isAppOffline();
-    if (online) {
-      try {
-        const probe = await fetch('./sw.js?_probe=' + Date.now(), { cache: 'no-store' });
-        online = !!(probe && probe.ok);
-      } catch (e) { online = false; }
-    }
-    if (!online) {
+    // 1) 안전 가드 — 서버에 200 OK(진짜 HTML)가 확인될 때만 캐시를 바꾼다.
+    //    오프라인·404·5xx·정지 상태면 캐시를 먼저 지우지 않고 그대로 두어, 지금 쓰는 앱이 빈 화면이 되지 않게 한다.
+    const probe = await probePrimaryServer();
+    if (!probe.ok) {
       swState.updating = false; setUpdateBusy(false);
-      toast(OFFLINE_UPDATE_MSG);
-      return { ok: false, reason: 'offline' };
+      if (probe.reason === 'offline') {
+        updateNetState({ offline: true, serverOk: false, serverStatus: 0 });
+        toast(OFFLINE_UPDATE_MSG);
+        return { ok: false, reason: 'offline' };
+      }
+      updateNetState({ offline: false, serverOk: false, serverStatus: probe.status || 0 });
+      toast(SERVER_DOWN_UPDATE_MSG);
+      return { ok: false, reason: 'server_down', status: probe.status || 0, detail: probe.reason || '' };
     }
+    updateNetState({ offline: false, serverOk: true, serverStatus: 200 });
     // 2) Service Worker 업데이트 + 대기 중인 SW 가 있으면 SKIP_WAITING
     if ('serviceWorker' in navigator) {
       try {
@@ -4008,7 +4148,7 @@ async function forceUpdateApp(){
         }
       } catch (e) { console.warn('Service Worker 업데이트 확인 실패', e); }
     }
-    // 3) my-council-app-* 캐시만 삭제 — localStorage 의 행사·장부·firebaseConfig·테마는 절대 건드리지 않는다
+    // 3) 서버 200 OK 가 확인된 뒤에만 my-council-app-* 캐시 삭제 — localStorage 의 행사·장부·firebaseConfig·테마는 절대 건드리지 않는다
     try { await clearAppCaches(); } catch (e) { console.warn('앱 캐시 정리 실패', e); }
     // 4) 최신 리소스로 즉시 새로고침 (_v 는 init 에서 정리)
     const url = buildRefreshUrl();
@@ -4565,6 +4705,36 @@ const App = {
     download('council_' + kind + '_' + todayStr() + '.json', JSON.stringify(payload, null, 2));
     toast(kind === 'internal' ? '내부 원본 JSON을 내보냈습니다' : '공유용 마스킹본 JSON을 내보냈습니다');
   },
+  /* ---------- v1.3.4 1클릭 전체 백업/복원 · 예비 주소 ---------- */
+  exportFullBackup(){
+    if (!guard('admin')) return null;
+    const chk = $('chkBackupCollab');
+    const includeCollab = !!(chk && chk.checked);
+    const payload = buildFullBackup(includeCollab);
+    download('council_backup_full_' + todayStr() + '.json', JSON.stringify(payload, null, 2));
+    toast(includeCollab ? '전체 백업을 저장했어요 — 팀 연결 설정 포함' : '전체 백업을 저장했어요 — firebaseConfig·키는 빼고');
+    return payload;
+  },
+  importFullBackup(){ if (!guard('admin')) return; ui.importMode = 'full'; $('fileImport').value = ''; $('fileImport').click(); },
+  saveFallbackUrl(){
+    if (!guard('admin')) return false;
+    const el = $('fallbackUrlInput');
+    const v = validateFallbackUrl(el ? el.value : '');
+    if (!v.ok) { toast('⚠️ ' + v.error); return false; }
+    st.settings.fallbackUrl = v.url;
+    save(); render(); updateNetState();
+    toast(v.url ? '🌐 예비 주소를 저장했어요' : '예비 주소를 비웠어요');
+    return true;
+  },
+  clearFallbackUrl(){
+    if (!guard('admin')) return false;
+    st.settings.fallbackUrl = '';
+    save(); render(); updateNetState();
+    toast('예비 주소를 비웠어요');
+    return true;
+  },
+  probeServer(){ return probePrimaryServer(); },
+  refreshServerStatus(){ return refreshServerStatus(); },
   exportRulepack(){
     const rp = st.rulepack;
     download((todayStr().slice(0, 4)) + '_' + (rp.org.department || '학과') + '_규칙팩.json', JSON.stringify(rp, null, 2));
@@ -4848,6 +5018,9 @@ const App = {
         if (ui.importMode === 'rulepack') {
           st.rulepack = deepMerge(deepClone(DEFAULT_RULEPACK), j);
           save(); render(); toast('규칙팩을 가져왔습니다');
+        } else if (ui.importMode === 'full' || (j && j.schema === BACKUP_SCHEMA && j.kind === 'full-backup')) {
+          restoreFullBackup(j);
+          toast('백업을 복원했어요 — 행사·장부·회비·할일 그대로');
         } else {
           if (j && j.state) applySample(j);
           else { st = normalizeState(j); save(); render(); }
@@ -5493,6 +5666,20 @@ window.Council = {
     saveTeamMember: function(uid){ return App.saveTeamMember(uid); },
     resetCollabRuntime: function(){ collabUnsubscribeAll(); fbSdkOverride = null; collabRt.sdk = null; collabRt.auth = null; collabRt.db = null; collabRt.app = null; collabRt.orgId = ''; collabRt.invitesLoadedKey = ''; }
   },
+  /* v1.3.4 오프라인 우선 · 전체 백업/복원 · 예비 주소 */
+  backup: {
+    SCHEMA: BACKUP_SCHEMA,
+    build: function(includeCollab){ return buildFullBackup(!!includeCollab); },
+    restore: function(j){ return restoreFullBackup(j); },
+    validateFallbackUrl: validateFallbackUrl,
+    getFallbackUrl: getFallbackUrl,
+    probeServer: probePrimaryServer,
+    refreshServerStatus: refreshServerStatus,
+    get netState(){ return Object.assign({}, netState); },
+    updateNetState: updateNetState,
+    bannerVisible: function(){ const b = document.getElementById('offlineBanner'); return !!(b && !b.classList.contains('hidden')); },
+    setOfflineBanner: setOfflineBanner
+  },
   /* v1.2.3 최신 버전 새로고침 · 새 버전 감지 */
   refresh: {
     APP_CACHE_PREFIX,
@@ -5627,9 +5814,18 @@ function init(){
     const c0 = collabState();
     if (c0.configured && c0.config && !c0.sim) startCollabAutoConnect().catch(() => {});
   }
-  window.addEventListener('offline', () => { if (collabActive()) { const c = collabState(); c.status = 'offline'; c.statusMsg = '오프라인 대기 — 연결되면 자동 재동기화'; save({remote: true}); if (ui.tab === 'settings') render(); } });
-  window.addEventListener('online', () => { if (collabActive()) { const c = collabState(); c.status = 'online'; c.statusMsg = '실시간 동기화 중'; save({remote: true}); pushLocalChanges().catch(() => {}); if (ui.tab === 'settings') render(); } });
+  window.addEventListener('offline', () => { updateNetState({ offline: true, serverOk: false, serverStatus: 0 }); if (collabActive()) { const c = collabState(); c.status = 'offline'; c.statusMsg = '오프라인 대기 — 연결되면 자동 재동기화'; save({remote: true}); if (ui.tab === 'settings') render(); } });
+  window.addEventListener('online', () => { updateNetState({ offline: false }); refreshServerStatus().catch(() => {}); if (collabActive()) { const c = collabState(); c.status = 'online'; c.statusMsg = '실시간 동기화 중'; save({remote: true}); pushLocalChanges().catch(() => {}); if (ui.tab === 'settings') render(); } });
   if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
+    // v1.3.4: 서비스워커가 보내는 서버 상태(200 OK / 404·5xx·무응답) → 조용한 오프라인 배너
+    try {
+      navigator.serviceWorker.addEventListener('message', (ev) => {
+        const d = ev.data;
+        if (!d || d.type !== 'SERVER_STATUS') return;
+        if (d.ok) updateNetState({ offline: isAppOffline(), serverOk: true, serverStatus: 200 });
+        else if (!isAppOffline()) updateNetState({ offline: false, serverOk: false, serverStatus: d.status || 0 });
+      });
+    } catch (e) {}
     const doReg = () => {
       navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
         .then(reg => { wireSwRegistration(reg); return checkForNewVersion(); })
@@ -5637,8 +5833,14 @@ function init(){
     };
     if (document.readyState === 'complete') doReg(); else window.addEventListener('load', doReg);
   }
+  // v1.3.4: 첫 화면에서 주 서버 상태를 조용히 확인 — 404·오프라인이면 조용한 배너 (앱은 캐시로 그대로 동작)
+  if (isAppOffline()) updateNetState({ offline: true, serverOk: false, serverStatus: 0 });
+  else refreshServerStatus().catch(() => {});
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') checkForNewVersion();
+    if (document.visibilityState === 'visible') {
+      checkForNewVersion();
+      if (Date.now() - (netState.lastProbe || 0) > 15000) refreshServerStatus().catch(() => {});
+    }
   });
   window.__councilReady = true;
 }

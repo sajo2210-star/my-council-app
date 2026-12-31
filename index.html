@@ -29,13 +29,17 @@
     <button class="icon-btn refresh-btn" id="btnRefresh" onclick="App.forceUpdateApp()" title="새로고침 · 최신 버전 확인" aria-label="새로고침 · 최신 버전 확인" aria-busy="false">🔄</button>
   </div>
   <button class="update-banner hidden" id="btnUpdateChip" onclick="App.forceUpdateApp()" aria-label="새 버전이 있어요 — 눌러서 최신 버전으로 업데이트"><span>🆕 새 버전이 있어요!</span><span class="update-cta">업데이트</span></button>
+  <div class="offline-banner hidden" id="offlineBanner" role="status" aria-live="polite">
+    <span id="offlineBannerText">📡 오프라인 모드로 계속 쓸 수 있어요</span>
+    <a class="ob-fallback hidden" id="btnFallbackOpen" href="#" target="_blank" rel="noopener" aria-label="예비 주소로 열기">예비 주소로 열기 ↗</a>
+  </div>
 </header>
 
 <main id="view" class="view"></main>
 
 <footer class="app-footer" id="appFooter" aria-label="저작권 및 라이선스">
   <div class="app-footer-main">© 2026 최우영 · 경남대학교 로컬크리에이터학과 학생자치회 · MIT License (오픈소스, 누구나 자유롭게 사용)</div>
-  <div class="app-footer-sub">학생회 자동화 <span id="footerVersion"><span id="version">v1.3.3</span></span> · 오프라인 동작 · 광고·추적 없음</div>
+  <div class="app-footer-sub">학생회 자동화 <span id="footerVersion"><span id="version">v1.3.4</span></span> · 오프라인 동작 · 광고·추적 없음</div>
 </footer>
 
 <nav class="tabs" id="tabs" role="navigation" aria-label="주요 메뉴">

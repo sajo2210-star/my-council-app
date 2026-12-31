@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""학생회 자동화 v1.3.3 — Playwright 헤드리스 전수 검증 (verify_v130_pin.py · v1.3.0 검증 + v1.3.1 핫픽스 H + v1.3.3 읽기 전용 권한 배지 케이스 V 추가)
+"""학생회 자동화 v1.3.4 — Playwright 헤드리스 전수 검증 (verify_v130_pin.py · v1.3.0 검증 + v1.3.1 핫픽스 H + v1.3.4 읽기 전용 권한 배지 케이스 V 추가)
 
 검증 범위
-  A. 부팅·버전(v1.3.3)·맨 위 [🔑 승인번호로 시작하기] 카드 — 내 이름 + 승인번호 6자리(inputmode=numeric·maxlength=6·숫자만) + [시작하기]
+  A. 부팅·버전(v1.3.4)·맨 위 [🔑 승인번호로 시작하기] 카드 — 내 이름 + 승인번호 6자리(inputmode=numeric·maxlength=6·숫자만) + [시작하기]
      · 기본 접힘 [⚙️ 고급 설정 (회장님·개발자용)] · 이메일/비밀번호 칸 기본 숨김 · 형식/미연결 안내
   B. 회장 [📨 초대장 만들기] — 직위 칩(admin·pending 제외) + 직접 입력 + 권한 선택(4종, 칩 선택 시 자동) +
      6자리 숫자 승인번호 생성·카톡 초대장 문구 복사·활성 목록 [복사][취소]·admin/승인대기 이름 차단
@@ -20,7 +20,7 @@
   H. v1.3.1 핫픽스 — 로그아웃 상태 [⚙️ 회장님 로그인 · 연결 열기] → #foldAdvanced·#foldCollab open + ☁️ 팀 공유로 scrollIntoView·포커스 ·
      이메일 회장(sajo2210@gmail.com) 로그인 → 새로고침(세션 자동 복원) 직후 [📨 초대장 만들기] 카드가 즉시 직위 칩·입력칸·권한·
      [📨 초대장 + 6자리 번호 만들기] 실제 폼으로 전환(로그인 안내로 되돌아가지 않음) · [✅ 시작됐어요 · 회장 (관리자)] 카드와 모순 없음
-  V. v1.3.3 읽기 전용(viewer) 권한 배지 — 회장비서(viewer·canAudit:false) 승인번호 입장 후 members 전체 목록 구독 0회 ·
+  V. v1.3.4 읽기 전용(viewer) 권한 배지 — 회장비서(viewer·canAudit:false) 승인번호 입장 후 members 전체 목록 구독 0회 ·
      상태 online 유지 · 헤더 칩 🟢 실시간 동기화 중 · resubscribeData() 후에도 members 목록 구독 0 ·
      members 목록에서만 permission-denied 가 나도 상태 유지(방어) · 다른 컬렉션 권한 오류는 🔴 표시 ·
      회장·대의원은 members 목록 구독 · 역할 변경(viewer→대의원) 시 재구독 / 대의원→viewer 시 해제
@@ -141,7 +141,7 @@ MOCK_SDK_JS = r"""
     const ids = Object.keys(S.docs).filter(k => k.indexOf(pre) === 0 && k.slice(pre.length).indexOf('/') < 0);
     return { docs: ids.map(k => ({ id: k.slice(pre.length), data: () => clone(S.docs[k]) })) };
   }
-  /* v1.3.3: 가짜 서버 권한 규칙 — members 컬렉션 목록은 회장(isAdmin)·감사(canAudit)만 읽을 수 있다(실제 firestore.rules 와 동일) */
+  /* v1.3.4: 가짜 서버 권한 규칙 — members 컬렉션 목록은 회장(isAdmin)·감사(canAudit)만 읽을 수 있다(실제 firestore.rules 와 동일) */
   function canListMembersMock(orgId) {
     const uid = S.currentUid;
     if (!uid) return false;
@@ -259,7 +259,7 @@ def base_mock_docs():
     }
 
 
-# v1.3.3 재현용 — 회장비서(viewer·canAudit:false) 승인번호 + 커스텀 직위 rolePresets + 샘플 3건 클라우드 데이터
+# v1.3.4 재현용 — 회장비서(viewer·canAudit:false) 승인번호 + 커스텀 직위 rolePresets + 샘플 3건 클라우드 데이터
 SAMPLE_STATE = json.loads((ROOT / "presets" / "sample_2026_masked.json").read_text(encoding="utf-8"))["state"]
 CHAIRSEC_PRESET = {"key": "r_chairsec", "label": "회장비서", "permissionRole": "viewer", "canAudit": False, "maskSensitive": False, "builtin": False}
 BASE_PRESETS = [
@@ -327,7 +327,7 @@ def main():
             p.wait_for_timeout(300)
 
     def stub_short_linker(p):
-        """v1.3.3: 회귀 검증에서는 외부 단축 서비스(is.gd) 대신 결정적 스텁 — 긴 링크의 code 를 그대로 짧은 링크 코드로 돌려준다"""
+        """v1.3.4: 회귀 검증에서는 외부 단축 서비스(is.gd) 대신 결정적 스텁 — 긴 링크의 code 를 그대로 짧은 링크 코드로 돌려준다"""
         p.evaluate("() => { Council.collab.setShortLinker(async (u) => { const m = /[?&]code=([0-9]{6})/.exec(u); return 'https://is.gd/' + (m ? m[1] : 'demo123'); }); }")
 
     def enter_admin_state(p):
@@ -351,20 +351,20 @@ def main():
         # =====================================================================
         # A. 부팅 · 버전 · [🔑 승인번호로 시작하기] 카드 (로컬 첫 화면)
         # =====================================================================
-        print("\n[A] 부팅 · 버전(v1.3.3) · 맨 위 [🔑 승인번호로 시작하기] 카드 · 기본 접힘")
+        print("\n[A] 부팅 · 버전(v1.3.4) · 맨 위 [🔑 승인번호로 시작하기] 카드 · 기본 접힘")
         ctx_a = new_ctx(browser)
         pa = ctx_a.new_page()
         attach(pa, "A:")
         try:
             boot(pa)
-            check("A1 타이틀·#version v1.3.3·Council.version v1.3.3·푸터 버전 v1.3.3",
-                  "학생회 자동화" in pa.title() and pa.locator("#version").inner_text().strip() == "v1.3.3"
-                  and pa.evaluate("Council.version") == "v1.3.3" and pa.locator("#footerVersion").inner_text().strip() == "v1.3.3",
+            check("A1 타이틀·#version v1.3.4·Council.version v1.3.4·푸터 버전 v1.3.4",
+                  "학생회 자동화" in pa.title() and pa.locator("#version").inner_text().strip() == "v1.3.4"
+                  and pa.evaluate("Council.version") == "v1.3.4" and pa.locator("#footerVersion").inner_text().strip() == "v1.3.4",
                   (pa.title(), pa.locator("#version").inner_text(), pa.locator("#footerVersion").inner_text()))
             sw_txt = (ROOT / "sw.js").read_text(encoding="utf-8")
             app_txt = (ROOT / "app.js").read_text(encoding="utf-8")
-            check("A2 sw.js CACHE_NAME = my-council-app-v1.3.3 · app.js APP_VERSION v1.3.3 · signInAnonymously·joinedVia:'pin' 구현",
-                  'CACHE_NAME = "my-council-app-v1.3.3"' in sw_txt and "const APP_VERSION = 'v1.3.3'" in app_txt
+            check("A2 sw.js CACHE_NAME = my-council-app-v1.3.4 · app.js APP_VERSION v1.3.4 · signInAnonymously·joinedVia:'pin' 구현",
+                  'CACHE_NAME = "my-council-app-v1.3.4"' in sw_txt and "const APP_VERSION = 'v1.3.4'" in app_txt
                   and "signInAnonymously" in app_txt and "joinedVia: 'pin'" in app_txt and "joinedVia:'pin'" in app_txt.replace(" ", ""),
                   sw_txt[:120])
             onboard_default(pa)
@@ -563,7 +563,7 @@ def main():
             q6 = parse_qs(u6.query)
             frag6 = u6.fragment
             dec6 = b64url_decode(frag6[4:]) if frag6.startswith("cfg=") else {}
-            check("B7 (v1.3.3 초슬림) 카톡 초대장 문구 자동 생성·복사 — '[데모 학생회] 초대장 / 직위: 총무부장 / 승인번호: <pin> / 링크: https://is.gd/<pin> / (링크 누르고 이름+번호만 입력하면 끝!)' 5줄 · 초대 문서 shortUrl 저장 · 긴 링크(pinInviteLink) #cfg 디코드 = firebaseConfig 7키",
+            check("B7 (v1.3.4 초슬림) 카톡 초대장 문구 자동 생성·복사 — '[데모 학생회] 초대장 / 직위: 총무부장 / 승인번호: <pin> / 링크: https://is.gd/<pin> / (링크 누르고 이름+번호만 입력하면 끝!)' 5줄 · 초대 문서 shortUrl 저장 · 긴 링크(pinInviteLink) #cfg 디코드 = firebaseConfig 7키",
                   len(lines) == 5 and lines[0] == "[데모 학생회] 초대장" and lines[1] == "직위: 총무부장"
                   and lines[2] == "승인번호: " + pin6
                   and link6 == "https://is.gd/" + pin6 and d6.get("shortUrl") == link6
@@ -1260,9 +1260,9 @@ def main():
 
 
         # =====================================================================
-        # V. v1.3.3 읽기 전용(viewer) 권한 배지 — 회장비서(viewer·canAudit:false) 온라인 유지 · members 목록 구독 0
+        # V. v1.3.4 읽기 전용(viewer) 권한 배지 — 회장비서(viewer·canAudit:false) 온라인 유지 · members 목록 구독 0
         # =====================================================================
-        print("\n[V] v1.3.3 회장비서(viewer·canAudit:false) 승인번호 입장 — members 전체 목록 구독 0 · 상태 🟢 실시간 동기화 중 유지")
+        print("\n[V] v1.3.4 회장비서(viewer·canAudit:false) 승인번호 입장 — members 전체 목록 구독 0 · 상태 🟢 실시간 동기화 중 유지")
         ctx_v = new_ctx(browser)
         ctx_v.add_init_script(mock_script(viewer_mock_docs()))
         pv2 = ctx_v.new_page()
@@ -1617,9 +1617,9 @@ def main():
             check("V16 그룹 예외 없이 실행", False, traceback.format_exc()[-700:])
         ctx_v16.close()
 
-        # V17. 정적 검사 — 소스가 v1.3.3 구현을 담고 있는지
+        # V17. 정적 검사 — 소스가 v1.3.4 구현을 담고 있는지
         v17 = (ROOT / "app.js").read_text(encoding="utf-8")
-        check("V17 app.js v1.3.3 구현: canAuditRole·canListMembers·subscribeMembersList·isCollabPermissionError·membersDeniedSig·syncMembersListSubscription · teamManageCardHTML·saveTeamMember(updateDoc) · members 목록 구독을 forEach 에서 제거",
+        check("V17 app.js v1.3.4 구현: canAuditRole·canListMembers·subscribeMembersList·isCollabPermissionError·membersDeniedSig·syncMembersListSubscription · teamManageCardHTML·saveTeamMember(updateDoc) · members 목록 구독을 forEach 에서 제거",
               all(x in v17 for x in ["function canAuditRole", "function canListMembers", "function subscribeMembersList", "function isCollabPermissionError",
                                      "membersDeniedSig", "function syncMembersListSubscription", "function unsubscribeMembersList",
                                      "function teamManageCardHTML", "async saveTeamMember(uidStr)", "collabRt.sdk.updateDoc(collabRt.sdk.doc(collabRt.db, orgDocPath(c.orgId), 'members', uid), patch)",
@@ -1633,7 +1633,7 @@ def main():
         print("\n[G] 콘솔·페이지 오류")
         check("G1 콘솔 오류 0건(모든 컨텍스트 합계)", len(console_errors) == 0, console_errors[:6])
         check("G2 페이지 오류(uncaught) 0건(모든 컨텍스트 합계)", len(page_errors) == 0, page_errors[:6])
-        check("G3 대표 스크린샷 4장 저장(받는 분 승인번호 카드 · 회장 초대장 카드 + 접힌 고급 설정 · v1.3.1 새로고침 복원 직후 회장 초대장 카드 · v1.3.3 회장비서 온라인 화면)",
+        check("G3 대표 스크린샷 4장 저장(받는 분 승인번호 카드 · 회장 초대장 카드 + 접힌 고급 설정 · v1.3.1 새로고침 복원 직후 회장 초대장 카드 · v1.3.4 회장비서 온라인 화면)",
               SHOT_JOIN.exists() and SHOT_JOIN.stat().st_size > 12000 and SHOT_INVITE.exists() and SHOT_INVITE.stat().st_size > 12000
               and SHOT_ADMIN.exists() and SHOT_ADMIN.stat().st_size > 12000 and SHOT_VIEWER.exists() and SHOT_VIEWER.stat().st_size > 12000,
               (SHOT_JOIN.stat().st_size if SHOT_JOIN.exists() else 0, SHOT_INVITE.stat().st_size if SHOT_INVITE.exists() else 0,
