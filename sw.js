@@ -1,5 +1,5 @@
 /* 학생회 자동화 — 오프라인 우선(캐시 우선) 서비스 워커 (같은 출처만 캐시) */
-/* v1.3.4: Cache-First(Stale-While-Revalidate) — 주 서버가 404·5xx·오프라인·정지 상태여도
+/* v1.4.0: v1.3.4의 Cache-First(Stale-While-Revalidate) 오프라인 우선을 그대로 유지한다 — 주 서버가 404·5xx·오프라인·정지 상태여도
    이미 설치한 사용자는 캐시로 앱을 100% 그대로 열고 조회·작업할 수 있다.
    · 캐시에 정상 응답이 있으면 즉시 반환하고, 백그라운드에서 조용히 최신본을 확인한다.
    · 캐시 갱신은 서버가 res.ok && res.status === 200 (HTML 은 content-type text/html) 을 준 응답일 때만 —
@@ -9,7 +9,7 @@
    · 페이지의 서버 상태 확인용 요청(index.html?_health=…)과 sw.js 자체는 가로채지 않는다(항상 실제 서버 응답 확인).
    · message SKIP_WAITING → self.skipWaiting() · activate 는 my-council-app-* 캐시만 정리(다른 앱 캐시 보호) */
 const CACHE_PREFIX = "my-council-app-";
-const CACHE_NAME = "my-council-app-v1.3.4";
+const CACHE_NAME = "my-council-app-v1.4.0";
 const SHELL_HTML = "./index.html";
 const APP_SHELL = [
   "./",

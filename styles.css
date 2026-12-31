@@ -132,7 +132,7 @@ details.step .body{padding:10px 12px 12px}
 
 .sub{font-size:12px;color:var(--muted);margin:6px 0 3px;font-weight:700}
 .line-item{display:flex;gap:4px;align-items:center;margin-bottom:4px}
-.line-item select{width:64px;flex:0 0 64px}
+.line-item select{width:64px;flex:0 0 64px;padding:6px 2px 6px 4px;font-size:12.5px}
 .line-item input.item{flex:1;min-width:60px}
 .line-item input.unit{width:70px;flex:0 0 70px;text-align:right}
 .line-item input.qty{width:52px;flex:0 0 52px;text-align:right}
@@ -450,3 +450,86 @@ html[data-theme="dark"] .card.hero-card{background:linear-gradient(180deg,color-
 .backup-card .backup-opt span{flex:1;min-width:0}
 .backup-card .backup-opt input{margin-top:2px;flex:0 0 auto}
 .backup-card #fallbackUrlInput{min-width:0;font-size:13px}
+
+/* ===== v1.4.0 4탭 화면 다이어트 — 행사 3단계 · 할 일 2칸 · 감사 3요소 · 설정 4장 ===== */
+/* 행사 워크스페이스 */
+.ws-head .ws-name{font-size:16px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws-head .total-line{margin-top:4px}
+details.step .body .sub:first-child{margin-top:0}
+.copy-row .btn{flex:0 1 auto}
+.mini-fold{margin-top:8px;background:var(--bg)}
+.mini-fold>summary{padding:8px 10px;font-size:12.5px}
+.mini-fold .body{padding:8px 10px 10px}
+.ai-plan-bar .btn{flex:0 0 auto}
+.ws-summary{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:2px 0 6px}
+.ws-sum-box{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 4px;text-align:center;min-width:0}
+.ws-sum-box span{display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:2px}
+.ws-sum-box b{display:block;font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em;overflow-wrap:anywhere}
+.ws-sum-box.remain b{color:var(--accent-text)}
+.receipt-card .rc-merchant{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.receipt-card .ok-line{margin-top:4px}
+.receipt-card .ky-receipt-row>.badge{white-space:normal;text-align:left}
+.ws-export-row .btn{flex:1 1 30%;min-height:38px;padding-left:4px;padding-right:4px}
+.fold .body>.card{box-shadow:none;margin-bottom:0;border:0;padding:0}
+.fold .body>.card:first-child{padding-top:0}
+
+/* 할 일 */
+.task-card #kyPendingSummary{margin-top:6px;padding-top:8px;border-top:1px solid var(--line)}
+.task .tt{display:flex;flex-direction:column;align-items:flex-start;gap:1px;line-height:1.3}
+.task .task-what{font-size:13px;font-weight:700;word-break:break-word}
+.task .task-where{font-size:11px;color:var(--muted);font-weight:600;word-break:break-word}
+.task .chk{cursor:pointer}
+.task span.chk[aria-disabled="true"]{cursor:default}
+.task .task-del{border:0;background:none;color:var(--muted);font-size:14px;padding:4px 6px;flex-shrink:0;border-radius:8px}
+.task .task-del:active{background:var(--gray-bg)}
+.task .due{display:inline-flex;align-items:center;gap:4px;flex-shrink:0}
+.task-empty{padding:14px 8px}
+.task-add-row{gap:6px}
+.task-add-row input[type=text]{flex:1 1 140px;min-width:0}
+.task-add-row input[type=date]{width:128px;flex:0 0 128px}
+.task-add-row .btn{flex-shrink:0;min-height:34px}
+.my-task-list{margin-top:8px;border-top:1px solid var(--line)}
+.ky-summary-row{display:flex;align-items:center;gap:8px;padding:6px 0 2px}
+.ky-summary-row .ky-ico{font-size:18px;flex-shrink:0}
+.ky-summary-row .task-what{font-size:13px;font-weight:700;line-height:1.35}
+.ky-summary-row .task-where{font-size:11px;color:var(--muted);line-height:1.4;margin-top:1px}
+.ky-item{flex-wrap:nowrap}
+.ky-item .ky-item-note{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ky-item .badge{flex-shrink:0}
+
+/* 감사 */
+section.diet-sec{margin:0}
+.audit-nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.audit-num{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 4px 9px;text-align:center;min-width:0;overflow:hidden}
+.audit-num span{display:block;font-size:12px;font-weight:700;color:var(--muted);margin-bottom:3px}
+.audit-num b{font-size:clamp(15px,4.4vw,21px);font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.03em;white-space:nowrap}
+.audit-num small{font-size:11px;color:var(--muted);font-weight:700;margin-left:1px}
+.audit-num.income b{color:var(--green)}
+.audit-num.expense b{color:var(--red)}
+.audit-num.balance b{color:var(--accent-text)}
+.audit-foot{margin-top:7px}
+.audit-miss-head{margin-bottom:2px}
+.audit-ok{padding:6px 0 2px}
+.missing-row{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px dashed var(--line)}
+.audit-miss-head+.missing-row{border-top:0}
+.missing-row .badge{flex-shrink:0}
+.missing-text{font-size:13px;font-weight:700;line-height:1.35;word-break:break-word}
+.missing-row .tiny{margin-top:1px;line-height:1.35}
+.missing-open{flex-shrink:0}
+.audit-export-row .btn{flex:1 1 30%;min-height:40px;padding-left:4px;padding-right:4px}
+.audit-export-row .btn:disabled{opacity:.5}
+
+/* 설정 */
+.role-card .badge{flex-shrink:0}
+.advanced-fold{margin-top:14px}
+.advanced-fold>.body>.fold{margin-bottom:8px}
+.advanced-fold>.body>.fold:last-child{margin-bottom:0}
+@media (max-width:360px){
+  .audit-num b{font-size:14px}
+  .ws-sum-box b{font-size:13px}
+}
+
+/* v1.4.0 인쇄할 영수증 고르기 모달 */
+.print-pick-row{display:flex;align-items:center;gap:8px;width:100%;margin-bottom:6px;text-align:left;padding:9px 10px;min-height:42px}
+.print-pick-row .print-pick-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:700}
+.print-pick-row .badge{flex-shrink:0}

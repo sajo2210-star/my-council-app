@@ -1,5 +1,13 @@
 /* =====================================================================
-   학생회 자동화 v1.3.4 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   학생회 자동화 v1.4.0 — 정적 PWA (유지비 0원 · 로컬 저장 · 규칙팩 JSON 분리)
+   v1.4.0 (4탭 화면 다이어트 — 초등학생도 한눈에):
+           · 행사: 7단계 → 딱 3단계 ① 계획·예산(기획안+예산안) ② 영수증 ③ 결산(자동 합계·결산안·결과보고서·엑셀/A4 인쇄).
+             승인요청·공지 단계는 화면에서 빼고 기존 저장 데이터는 그대로 보존.
+           · 할 일: ① 다가오는 마감 ② 내 할 일 추가 두 칸만. 규칙 코드(R-01 등) 숨김 · K-YOULIFE 입력 대기는 쉬운 한글 요약.
+           · 감사: ① 입출금·잔액 한눈에(총수입·총지출·남은 잔액) ② 영수증 빠진 것만 체크 ③ 엑셀/인쇄 3버튼 + 전자장부는 접힌 한 줄.
+           · 설정: 기본 카드 4장(📨 초대장 만들기 · 👥 팀원 관리 · 🛡️ 백업·복원(+예비 주소) · 🔄 최신 버전 새로고침)
+             + ⚙️ 고급 설정(숨김) 접힘 안에 팀 공유·규칙팩·공휴일·조직도·AI 키·구 백업·표시·회비/예산·감사 일정 도구.
+           · 데이터 스키마·localStorage 100% 호환 · 오프라인 우선 sw.js(v1.4.0) · Firebase 팀 공유/6자리 승인번호/팀원 관리 그대로.
    v1.3.4 (오프라인 우선 · 1클릭 전체 백업/복원 · 예비 주소):
            · sw.js 를 Cache-First(Stale-While-Revalidate) 로 — 주 서버가 404·5xx·오프라인·정지여도 이미 설치한 사용자는
              캐시로 앱을 100% 그대로 열고 조회·작업한다. 캐시 교체는 res.ok && res.status===200 (HTML 은 text/html) 일 때만.
@@ -60,7 +68,7 @@
 (function () {
 'use strict';
 
-const APP_VERSION = 'v1.3.4';
+const APP_VERSION = 'v1.4.0';
 const APP_CACHE_PREFIX = 'my-council-app-';
 const STORAGE_KEY = 'council_app_v1_state';
 const APP_BASE_URL = 'https://sajo2210-star.github.io/my-council-app/';
@@ -634,7 +642,7 @@ function updateHeader(){
   const el = id => document.getElementById(id);
   if (el('topRuleName')) el('topRuleName').textContent = st.rulepack.org.department + ' · ' + st.rulepack.org.council;
   if (el('topRemain')) el('topRemain').textContent = '남은 예산 ' + fmtNum(sum.remainingAll) + '원';
-  if (el('topSaved')) el('topSaved').textContent = st.settings.lastSavedAt ? ('마지막 저장 ' + st.settings.lastSavedAt.slice(5) + ' · ' + st.settings.deviceName) : '아직 저장 전';
+  if (el('topSaved')) el('topSaved').textContent = st.settings.lastSavedAt ? ('저장 ' + st.settings.lastSavedAt.slice(5)) : '아직 저장 전';
   if (el('topMask')) el('topMask').classList.toggle('hidden', !effectiveMask());
   const sc = el('topSync');
   if (sc) { const chip = syncChip(); sc.textContent = chip.text; sc.className = 'chip sync sync-' + chip.state; sc.setAttribute('data-sync-state', chip.state); sc.title = '팀 공유 상태 — 눌러서 설정 열기 (' + (collabState().statusMsg || chip.text) + ')'; }
@@ -1279,9 +1287,9 @@ function lateItems(){
   const items = [];
   st.events.forEach(ev => {
     const eff = effectiveDocs(ev.id);
-    Object.keys(eff).forEach(k => { const evl = evalDoc(ev, eff[k]); if (evl && evl.late) items.push({type: '문서', name: ev.name + ' ' + k, date: eff[k].submittedAt, deadline: evl.deadline}); });
+    Object.keys(eff).forEach(k => { const evl = evalDoc(ev, eff[k]); if (evl && evl.late) items.push({type: '문서', name: ev.name + ' ' + k, date: eff[k].submittedAt, deadline: evl.deadline, eventId: ev.id, kind: k, step: (docGroup(k) === 'pre' ? 'plan' : 'closing')}); });
     st.receipts.filter(r => r.eventId === ev.id).forEach(r => {
-      if (r.lateFlag) items.push({type: '영수증', name: r.receiptNo + ' ' + (r.merchant || ''), date: r.paidDate, deadline: ''});
+      if (r.lateFlag) items.push({type: '영수증', name: r.receiptNo + ' ' + (r.merchant || ''), date: r.paidDate, deadline: '', eventId: ev.id, kind: '영수증', step: 'receipt'});
     });
   });
   st.ledger.forEach(l => { if (l.type === '지출' && l.lateFlag && !l.receiptId) items.push({type: '장부', name: l.bankNote || l.id, date: l.date, deadline: ''}); });
@@ -1755,13 +1763,13 @@ function docHead(ev, kind, doc){
   const e = evalDoc(ev, doc);
   const hm = holidayMap(st.rulepack);
   const ro = canEdit() ? '' : ' disabled';
-  return '<div class="row" style="margin-bottom:6px">' + badge(e.tone, e.label) + badge(ddayTone(e.deadline, hm), '기한 ' + fmtFull(e.deadline) + ' 23:59 · ' + ddayLabel(e.deadline, hm)) + '</div>' +
+  return '<div class="row" style="margin-bottom:6px">' + badge(e.tone, e.status === '기한미준수' ? '기한 미준수' : e.label) + badge(ddayTone(e.deadline, hm), '기한 ' + fmtFull(e.deadline) + ' 23:59 · ' + ddayLabel(e.deadline, hm)) + '</div>' +
     '<span class="fname">' + esc(stdPath(ev, kind)) + '</span>' +
     '<div class="row" style="margin:6px 0">' +
       '<label class="f" style="max-width:170px"><span>발신일</span><input type="date" data-ent="doc" data-id="' + doc.id + '" data-field="submittedAt" value="' + (doc.submittedAt || '') + '"' + ro + ' onchange="App.onFieldChange(this)"></label>' +
       (canEdit() ? '<div class="row" style="align-items:flex-end;padding-bottom:2px">' + statusButtons(doc) + '</div>' : '') +
     '</div>' +
-    '<div class="tiny muted">기한 미준수는 발신일이 기한(영업일 23:59)을 넘으면 자동으로 🔴 표시됩니다 [R-01·R-02].</div>';
+    '<div class="tiny muted">발신일이 기한을 넘으면 자동으로 🔴 표시돼요.</div>';
 }
 function docGroupsEditor(doc, kindLabel){
   const groups = (doc.payload && doc.payload.expenseItems) || [];
@@ -1851,6 +1859,17 @@ function receiptFormHTML(r, ev){
   '</div>';
 }
 
+/* ---------- 행사 워크스페이스 (v1.4.0 3단계 다이어트: ① 계획·예산 ② 영수증 ③ 결산) ---------- */
+function cleanRuleText(s){ return String(s == null ? '' : s).replace(/\s*\[R-\d+[^\]]*\]/g, ''); }
+function cleanBadges(list){ return (list || []).map(b => ({tone: b.tone, text: cleanRuleText(b.text)})); }
+function docPairBadge(ev, a, b){
+  const docs = [a, b].filter(Boolean);
+  if (!docs.length) return badge('gray', '미작성');
+  const evals = docs.map(d => evalDoc(ev, d));
+  if (evals.some(e => e && (e.late || e.status === '기한미준수' || e.status === '미제출'))) return badge('red', '기한 미준수');
+  if (evals.every(e => e && e.status === '승인')) return badge('green', '승인');
+  return badge('blue', '작성 중');
+}
 function viewWorkspace(){
   const ev = eventById(ui.eventId);
   if (!ev) { ui.eventId = null; return viewEvents(); }
@@ -1861,33 +1880,40 @@ function viewWorkspace(){
   const plan = eff['기획안'], budget = eff['예산안'], closing = eff['결산안'], report = eff['결과보고서'];
   const ro = canEdit() ? '' : ' disabled';
   let html = canEdit() ? '' : readOnlyBanner();
+  // v1.4.0: 결산안을 아직 안 채웠으면 실제 지출(receiptsSum) 기준으로 차이를 보여 준다(빈 결산안 0원 때문에 -100%로 보이던 것 수정)
+  const closingAmt = closing ? docAmount(closing) : 0;
+  const hasClosingAmt = !!(closing && closingAmt > 0);
+  const cmpTotal = hasClosingAmt ? s.closingTotal : s.receiptsSum;
+  const cmpPct = s.budgetTotal > 0 ? round1((cmpTotal - s.budgetTotal) / s.budgetTotal * 100) : 0;
+  const cmpWarn = s.budgetTotal > 0 && Math.abs(cmpPct) > Number(rp.budget.varianceWarnPct);
 
   // 헤더 카드
   const evBadges = [];
-  if (s.varianceWarn) evBadges.push({tone: 'yellow', text: '예산 대비 결산 차이 ' + s.variancePct + '% (' + rp.budget.varianceWarnPct + '% 기준 초과) [R-10] — 경고만, 차단 아님'});
-  if (s.planMismatch) evBadges.push({tone: 'yellow', text: '사업계획서 예산 ' + fmtNum(ev.budgetPlanned) + '원 ≠ 예산안 합계 ' + fmtNum(s.budgetTotal) + '원 [R-42]'});
-  if (budget && evalDoc(ev, budget).status !== '승인' && receipts.length) evBadges.push({tone: 'red', text: '예산안 미승인 — 학생 회비 사용 불가 [R-11]'});
-  html += '<div class="card">' +
-    '<div class="row nowrap"><button class="btn sm" onclick="App.go(\'events\')">‹ 행사</button><b class="grow" id="wsName" style="font-size:16px">' + esc(ev.name) + '</b>' + (canEdit() ? '<button class="btn sm" id="btnEditEvent" onclick="App.openEditEvent()">✎</button>' : '') + '</div>' +
+  if (cmpWarn) evBadges.push({tone: 'yellow', text: (hasClosingAmt ? '예산 대비 결산 차이 ' : '예산 대비 지출 차이 ') + cmpPct + '% (' + rp.budget.varianceWarnPct + '% 기준 초과)'});
+  if (s.planMismatch) evBadges.push({tone: 'yellow', text: '사업계획서 예산 ' + fmtNum(ev.budgetPlanned) + '원 ≠ 예산안 합계 ' + fmtNum(s.budgetTotal) + '원'});
+  if (budget && evalDoc(ev, budget).status !== '승인' && receipts.length) evBadges.push({tone: 'red', text: '예산안이 아직 승인되지 않았어요 — 승인 뒤에 학생 회비를 쓰세요'});
+  html += '<div class="card ws-head">' +
+    '<div class="row nowrap"><button class="btn sm" onclick="App.go(\'events\')">‹ 행사</button><b class="grow ws-name" id="wsName">' + esc(ev.name) + '</b>' + (canEdit() ? '<button class="btn sm" id="btnEditEvent" onclick="App.openEditEvent()" aria-label="행사 정보 수정">✎</button>' : '') + '</div>' +
     '<div class="row" style="margin-top:6px">' +
-      badge(ddayTone(s.planDeadline, hm), '기획안·예산안 ' + fmtFull(s.planDeadline) + ' 23:59 · ' + ddayLabel(s.planDeadline, hm)) +
-      badge(ddayTone(s.settlementDeadline, hm), '결산안·결과보고서 ' + fmtFull(s.settlementDeadline) + ' 23:59 · ' + ddayLabel(s.settlementDeadline, hm)) +
+      badge(ddayTone(s.planDeadline, hm), '계획·예산 ' + fmtFull(s.planDeadline) + ' · ' + ddayLabel(s.planDeadline, hm)) +
+      badge(ddayTone(s.settlementDeadline, hm), '결산 ' + fmtFull(s.settlementDeadline) + ' · ' + ddayLabel(s.settlementDeadline, hm)) +
     '</div>' +
     '<div class="total-line" id="wsRemain"><span>예산 ' + fmtNum(s.budgetTotal) + ' − 지출 ' + fmtNum(s.receiptsSum) + ' =</span><b>남은 예산 ' + fmtNum(s.remaining) + '원</b></div>' +
     '<div class="row" style="margin-top:6px">' +
       '<button class="btn primary sm" data-copy="next:' + ev.id + '" id="btnCopyNext">📋 K-YOULIFE 복사</button>' +
       (canEdit() ? '<button class="btn sm" onclick="App.newReceipt(\'' + ev.id + '\')" id="btnAddReceipt">＋ 지출</button>' : '') +
       '<button class="btn sm" data-copy="plan:' + ev.id + '">📋 사업계획서</button>' +
-      '<span class="chip tiny">작성 가능 ' + esc(String(rp.deadlines.kYoulifeWriteWindow).replace('-', '~')) + '</span>' +
     '</div>' +
     (evBadges.length ? badgeLines(evBadges) : '') +
   '</div>';
 
-  // ① 기획안
   const aiKwVal = (ui.aiKeywords && ui.aiKeywords[ev.id]) || '';
-  html += '<details class="step" ' + stepAttr('plan') + '><summary><span class="num">1</span><span class="name">기획안</span>' +
-    (plan ? badge(evalDoc(ev, plan).tone, evalDoc(ev, plan).label) : badge('gray', '미작성')) +
-    '<span class="sumline">' + (plan && plan.submittedAt ? fmtMD(plan.submittedAt) + ' 발신' : '발신 전') + ' · 기한 ' + fmtMD(s.planDeadline) + '</span><span class="chev">▾</span></summary><div class="body">' +
+
+  // ① 계획·예산 (기획안 + 예산안 통합)
+  html += '<details class="step" ' + stepAttr('plan') + '><summary><span class="num">1</span><span class="name">계획·예산</span>' +
+    docPairBadge(ev, plan, budget) +
+    '<span class="sumline" data-live-step="plan">' + (budget ? fmtNum(docAmount(budget)) + '원' : (Number(ev.budgetPlanned) ? fmtNum(ev.budgetPlanned) + '원(계획)' : '')) + ' · 기한 ' + fmtMD(s.planDeadline) + '</span><span class="chev">▾</span></summary><div class="body">' +
+    '<div class="sub">① 기획안 · 사업 내용</div>' +
     docHead(ev, '기획안', plan) +
     '<div class="grid2" style="margin-top:6px">' +
       '<label class="f"><span>행사 장소</span><input type="text" data-ent="ev" data-id="' + ev.id + '" data-field="place" value="' + esc(mv(ev.place || '')) + '"' + ro + ' oninput="App.onFieldInput(this)"></label>' +
@@ -1898,128 +1924,111 @@ function viewWorkspace(){
       '<label class="f"><span>종료일</span><input type="date" data-ent="ev" data-id="' + ev.id + '" data-field="endDate" value="' + (ev.endDate || '') + '"' + ro + ' onchange="App.onFieldChange(this)"></label>' +
       '<label class="f"><span>예산 (원)</span><input type="number" inputmode="numeric" data-ent="ev" data-id="' + ev.id + '" data-field="budgetPlanned" value="' + (Number(ev.budgetPlanned) || 0) + '"' + ro + ' oninput="App.onFieldInput(this)"></label>' +
     '</div>' +
-    '<div class="sub">✨ 목적 및 취지 추천글 (BYO Gemini · 오프라인 템플릿 · 프롬프트 복사)</div>' +
-    '<div class="row ai-plan-bar" style="margin-bottom:6px">' +
-      '<button class="btn sm primary" id="btnAiPlanGemini" onclick="App.aiPlanGemini()"' + ro + '>✨ Gemini 추천글 생성</button>' +
-      '<button class="btn sm" id="btnAiPlanTemplate" onclick="App.aiPlanTemplate()"' + ro + '>📝 기본 템플릿 채우기</button>' +
-      '<button class="btn sm" id="btnAiPlanPrompt" onclick="App.aiPlanPromptCopy()">📋 AI 프롬프트 복사</button>' +
-      '<input type="text" id="aiPlanKeywords" placeholder="키워드 (선택 · 예: 친목, 지역상권)" value="' + esc(aiKwVal) + '"' + ro + ' oninput="App.onAiKeywords(this)">' +
-    '</div>' +
-    '<div id="aiPlanBox" class="ai-plan-box hidden"></div>' +
-    '<label class="f" style="margin-top:6px"><span>목적 및 취지 (K-YOULIFE 사업 내용)</span><textarea id="wsPurpose" data-ent="ev" data-id="' + ev.id + '" data-field="purpose"' + ro + ' oninput="App.onFieldInput(this)" rows="5" placeholder="도입 1~2문장 + 1. 핵심목적 ... 4.">' + esc(mv(ev.purpose || '')) + '</textarea></label>' +
-    (plan ? '<div class="row" style="margin-top:6px"><button class="btn sm" data-copy="doc:' + plan.id + '">📋 기획안 복사</button></div>' : '') +
-    '</div></details>';
-
-  // ② 예산안
-  html += '<details class="step" ' + stepAttr('budget') + '><summary><span class="num">2</span><span class="name">예산안</span>' +
-    (budget ? badge(evalDoc(ev, budget).tone, evalDoc(ev, budget).label) : badge('gray', '미작성')) +
-    '<span class="sumline">' + (budget ? fmtNum(docAmount(budget)) + '원' : '') + ' · 기한 ' + fmtMD(s.planDeadline) + '</span><span class="chev">▾</span></summary><div class="body">' +
+    '<label class="f" style="margin-top:6px"><span>목적 및 취지 (K-YOULIFE 사업 내용)</span><textarea id="wsPurpose" data-ent="ev" data-id="' + ev.id + '" data-field="purpose"' + ro + ' oninput="App.onFieldInput(this)" rows="4" placeholder="이 행사는 무엇을 위해, 누구와, 어떻게 하나요?">' + esc(mv(ev.purpose || '')) + '</textarea></label>' +
+    '<details class="fold mini-fold" id="aiPlanFold"><summary>✨ 추천글 도우미 (템플릿 · AI)</summary><div class="body">' +
+      '<div class="row ai-plan-bar">' +
+        '<button class="btn sm" id="btnAiPlanTemplate" onclick="App.aiPlanTemplate()"' + ro + '>📝 기본 템플릿 채우기</button>' +
+        '<button class="btn sm" id="btnAiPlanPrompt" onclick="App.aiPlanPromptCopy()">📋 AI 프롬프트 복사</button>' +
+      '</div>' +
+      '<div class="row" style="margin-top:6px">' +
+        '<button class="btn sm" id="btnAiPlanGemini" onclick="App.aiPlanGemini()"' + ro + '>✨ Gemini 추천글</button>' +
+        '<input type="text" id="aiPlanKeywords" class="grow" placeholder="키워드 (선택 · 예: 친목, 지역상권)" value="' + esc(aiKwVal) + '"' + ro + ' oninput="App.onAiKeywords(this)">' +
+      '</div>' +
+      '<div id="aiPlanBox" class="ai-plan-box hidden"></div>' +
+    '</div></details>' +
+    (plan || budget ? '<div class="row copy-row" style="margin-top:8px">' +
+      (plan ? '<button class="btn sm" data-copy="doc:' + plan.id + '">📋 기획안 복사</button>' : '') +
+      (budget ? '<button class="btn sm" data-copy="doc:' + budget.id + '">📋 예산안 복사</button>' : '') +
+      '<button class="btn sm" data-copy="approval:' + (budget || plan).id + '">📋 승인 요청 문구</button>' +
+      '</div>' : '') +
+    '<div class="sub" style="margin-top:10px">② 예산안 — 항목별 예산</div>' +
     docHead(ev, '예산안', budget) +
-    (budget ? docGroupsEditor(budget, '예산안') +
-      '<div class="row" style="margin-top:6px"><button class="btn sm" data-copy="doc:' + budget.id + '">📋 예산안 복사</button><button class="btn sm" data-copy="approval:' + budget.id + '">📋 승인 요청 문구</button></div>' : '') +
+    (budget ? docGroupsEditor(budget, '예산안') : '<div class="muted small">예산안을 만들면 여기에 구매처·품목별 예산을 적습니다.</div>') +
     '</div></details>';
 
-  // ③ 승인요청
-  const apprDoc = budget || plan;
-  html += '<details class="step" ' + stepAttr('approval') + '><summary><span class="num">3</span><span class="name">승인요청</span>' +
-    '<span class="sumline">' + (apprDoc ? '기한 ' + fmtMD(docDeadline(ev, apprDoc.kind)) + ' · ' + esc(rp.approvers.defaultApproverRole) : '문서를 먼저 만드세요') + '</span><span class="chev">▾</span></summary><div class="body">' +
-    (apprDoc ? '<span class="fname">' + esc(stdPath(ev, '승인요청')) + '</span>' +
-      '<div class="copybox" id="approvalBox">' + esc(buildApprovalText(ev, apprDoc)) + '</div>' +
-      '<div class="row" style="margin-top:6px">' + (budget ? '<button class="btn sm primary" data-copy="approval:' + budget.id + '">📋 예산안 승인 요청 복사</button>' : '') + (plan ? '<button class="btn sm" data-copy="approval:' + plan.id + '">📋 기획안 승인 요청 복사</button>' : '') + '</div>' : '<div class="muted small">기획안·예산안을 만들면 승인 요청 문구가 자동으로 만들어집니다.</div>') +
-    '</div></details>';
-
-  // ④ 영수증
-  let rBadges = [];
-  if (!receipts.length) rBadges.push({tone: 'gray', text: '아직 등록한 영수증이 없습니다.'});
-  else {
-    const unsigned = receipts.filter(r => !r.signedAt).length;
-    if (unsigned) rBadges.push({tone: 'yellow', text: '서명 남은 영수증 ' + unsigned + '건 · 결제일 포함 7영업일 안에 서명 [R-05]'});
-    else rBadges.push({tone: 'green', text: '영수증 ' + receipts.length + '건 · 합계 ' + fmtNum(receipts.reduce((a, r) => a + (Number(r.amount) || 0), 0)) + '원'});
-  }
-  html += '<details class="step" ' + stepAttr('receipt') + '><summary><span class="num">4</span><span class="name">영수증 (' + receipts.length + ')</span>' +
-    badge(rBadges[0].tone === 'gray' ? 'gray' : rBadges[0].tone, receipts.length ? fmtNum(receipts.reduce((a, r) => a + (Number(r.amount) || 0), 0)) + '원' : '없음') +
-    '<span class="sumline">' + esc(rBadges[0].text) + '</span><span class="chev">▾</span></summary><div class="body">' +
+  // ② 영수증
+  const receiptsSum = receipts.reduce((a, r) => a + (Number(r.amount) || 0), 0);
+  const unsigned = receipts.filter(r => !r.signedAt).length;
+  const noLedger = receipts.filter(r => !r.ledgerEntered).length;
+  html += '<details class="step" ' + stepAttr('receipt') + '><summary><span class="num">2</span><span class="name">영수증</span>' +
+    badge(receipts.length ? 'blue' : 'gray', receipts.length ? receipts.length + '건 · ' + fmtNum(receiptsSum) + '원' : '없음') +
+    '<span class="sumline" data-live-step="receipt">' + (receipts.length ? '서명 남음 ' + unsigned + ' · 장부 미입력 ' + noLedger : '아직 등록한 영수증이 없어요') + '</span><span class="chev">▾</span></summary><div class="body">' +
     '<div class="row" style="margin-bottom:6px">' + (canEdit() ? '<button class="btn sm primary" id="btnAddReceipt2" onclick="App.newReceipt(\'' + ev.id + '\')">＋ 지출 등록</button>' : '') +
-      '<span class="fname">' + esc(stdPath(ev, '영수증')) + '</span><span class="fname">' + esc(stdPath(ev, '영수증관리대장')) + '</span></div>' +
-    (canEdit() && ui.editingReceipt && receiptById(ui.editingReceipt) ? receiptFormHTML(receiptById(ui.editingReceipt), ev) : '') +
-    rBadges.slice(1).map(b => '<div class="' + (b.tone === 'yellow' ? 'warn-line' : 'ok-line') + '">' + tri(b.tone) + ' ' + esc(b.text) + '</div>').join('');
+      '<span class="fname">' + esc(stdPath(ev, '영수증')) + '</span></div>' +
+    (canEdit() && ui.editingReceipt && receiptById(ui.editingReceipt) ? receiptFormHTML(receiptById(ui.editingReceipt), ev) : '');
+  if (!receipts.length && !ui.editingReceipt) html += (canEdit() ? '<div class="muted small">＋ 지출 등록을 누르면 오늘 날짜로 영수증 번호가 자동으로 붙고 전자장부에 함께 기록돼요.</div>' : '<div class="muted small">등록된 영수증이 없습니다.</div>');
   receipts.forEach(r => {
     const row = st.ledger.find(l => l.receiptId === r.id);
     const signDue = receiptSignDeadline(r);
     const cb = checkReceipt(r, ev);
+    const bad = cb.filter(b => b.tone !== 'green');
     const kyDoneR = isKYoulifeDoneReceipt(r);
     const kyR = kYoulifeState(r.paidDate, kyDoneR);
-    html += '<div class="group" data-receipt-id="' + r.id + '">' +
+    html += '<div class="group receipt-card" data-receipt-id="' + r.id + '">' +
       '<div class="row nowrap"><span class="badge blue mono">' + esc(r.receiptNo || '번호 없음') + '</span>' +
-        '<b class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(mv(r.merchant || '(구매처 없음)')) + '</b>' +
+        '<b class="grow rc-merchant">' + esc(mv(r.merchant || '(구매처 없음)')) + '</b>' +
         '<b class="mono">' + fmtNum(r.amount) + '원</b>' +
-        (canEdit() ? '<button class="btn sm" onclick="App.editReceipt(\'' + r.id + '\')">✎</button>' : '') + '</div>' +
-      '<div class="meta">' + (r.paidDate || '') + ' · ' + esc(r.payType || '') + ' · ' + esc(r.receiptKind || '') + ' · 서명 ' + (r.signedAt ? '완료 ' + r.signedAt : '남음(기한 ' + fmtMD(signDue) + ')') + ' · 장부 ' + (r.ledgerEntered ? '입력됨' : '미입력') + (r.specialNote ? ' · 특이사항 *' : '') + '</div>' +
-      badgeLines(cb) +
+        (canEdit() ? '<button class="btn sm" onclick="App.editReceipt(\'' + r.id + '\')" aria-label="영수증 편집">✎</button>' : '') + '</div>' +
+      '<div class="meta">' + (r.paidDate || '') + ' · ' + esc(r.payType || '') + ' · 서명 ' + (r.signedAt ? '✓ ' + r.signedAt : '아직 (기한 ' + fmtMD(signDue) + ')') + ' · 장부 ' + (r.ledgerEntered ? '✓ 입력됨' : '아직') + (r.specialNote ? ' · 특이사항 *' : '') + '</div>' +
+      (bad.length ? '<div class="badge-list" data-live="rcBadges:' + r.id + '">' + badgeLines(cleanBadges(bad)) + '</div>' : '<div class="ok-line" data-live="rcBadges:' + r.id + '">🟢 확인할 것이 없어요</div>') +
       '<div class="row ky-receipt-row" data-ky-receipt="' + r.id + '" style="margin-top:4px">' +
-        (canEdit() ? '<button class="ky-chk' + (kyDoneR ? ' on' : '') + '" data-ky-receipt-toggle="' + r.id + '" onclick="App.toggleKYoulifeReceipt(\'' + r.id + '\')" title="K-YOULIFE 입력 완료 1탭">' + (kyDoneR ? '☑' : '☐') + '</button><span class="tiny muted">K-YOULIFE 입력 완료 1탭</span>' : '') +
-        '<span class="badge ' + kyR.tone + '" data-ky-receipt-badge="' + r.id + '">' + esc(kyR.text) + '</span>' +
+        (canEdit() ? '<button class="ky-chk' + (kyDoneR ? ' on' : '') + '" data-ky-receipt-toggle="' + r.id + '" onclick="App.toggleKYoulifeReceipt(\'' + r.id + '\')" title="K-YOULIFE 입력 완료 1탭">' + (kyDoneR ? '☑' : '☐') + '</button><span class="tiny muted">K-YOULIFE 입력 완료</span>' : '') +
+        '<span class="badge ' + kyR.tone + '" data-ky-receipt-badge="' + r.id + '">' + esc(cleanRuleText(kyR.text)) + '</span>' +
       '</div>' +
       '<div class="row" style="margin-top:4px">' +
         (row ? '<button class="btn sm" data-copy="ledger:' + row.id + '">📋 전자장부 복사</button>' : '') +
-        '<button class="btn sm" onclick="App.openPrint(\'' + r.id + '\')">🖨 A4 인쇄/PDF</button>' +
         (canEdit() ? '<button class="btn sm" onclick="App.editReceipt(\'' + r.id + '\')">✎ 편집</button>' : '') +
         (canDelete() ? '<button class="btn sm danger" onclick="App.deleteReceipt(\'' + r.id + '\')">삭제</button>' : '') +
       '</div></div>';
   });
-  if (!receipts.length && !ui.editingReceipt) html += canEdit() ? '<div class="muted small">＋ 지출 등록을 누르면 오늘 날짜로 영수증 번호가 자동 채번되고 전자장부 행이 함께 생깁니다.</div>' : '<div class="muted small">등록된 영수증이 없습니다.</div>';
   html += '</div></details>';
 
-  // ⑤ 결산안
-  const varTone = s.varianceWarn ? 'yellow' : (s.budgetTotal ? 'green' : 'gray');
-  html += '<details class="step" ' + stepAttr('closing') + '><summary><span class="num">5</span><span class="name">결산안</span>' +
-    (closing ? badge(evalDoc(ev, closing).tone, evalDoc(ev, closing).label) : badge('gray', '미작성')) +
-    '<span class="sumline">' + (s.budgetTotal ? '예산 대비 ' + (s.variancePct > 0 ? '+' : '') + s.variancePct + '%' + (s.varianceWarn ? ' 🟡' : ' 🟢') : '') + ' · 기한 ' + fmtMD(s.settlementDeadline) + '</span><span class="chev">▾</span></summary><div class="body">' +
-    docHead(ev, '결산안', closing) +
-    (s.budgetTotal ? '<div class="badge-list">' + (s.varianceWarn ? badgeLines([{tone: 'yellow', text: '예산 대비 결산 차이 ' + s.variancePct + '% (' + rp.budget.varianceWarnPct + '% 기준 초과) [R-10]'}]) : badgeLines([{tone: 'green', text: '예산 대비 결산 차이 ' + s.variancePct + '% — ' + rp.budget.varianceWarnPct + '% 이내 [R-10]'}])) + '</div>' : '') +
-    (closing ? '<div class="row" style="margin:6px 0">' + (canEdit() ? '<button class="btn sm" onclick="App.buildClosingFromReceipts(\'' + closing.id + '\')">영수증 순서로 결산안 채우기</button>' : '') + '<span class="muted tiny">통장·영수증 순서 그대로</span></div>' + docGroupsEditor(closing, '결산안') +
-      '<div class="row" style="margin-top:6px"><button class="btn sm" data-copy="doc:' + closing.id + '">📋 결산안 복사</button></div>' : '') +
-    '</div></details>';
-
-  // ⑥ 결과보고서
+  // ③ 결산 (자동 합계 + 결산안 + 결과보고서 + 엑셀/A4 인쇄)
+  const varTone = cmpWarn ? 'yellow' : (s.budgetTotal ? 'green' : 'gray');
   const maxE = Number(rp.documents.resultPhotos.event) || 4, maxI = Number(rp.documents.resultPhotos.items) || 20;
   const pe = report ? Number(report.photosEvent) || 0 : 0, pi = report ? Number(report.photosItems) || 0 : 0;
-  const photoBadges = [];
+  let photoNote = '';
   if (report) {
-    if (pe > maxE) photoBadges.push({tone: 'red', text: '행사 사진 ' + pe + '/' + maxE + ' — 초과, 결과보고서 추가 작성 [R-31]'});
-    if (pi > maxI) photoBadges.push({tone: 'red', text: '물품 사진 ' + pi + '/' + maxI + ' — 결과보고서 추가 작성 [R-31]'});
-    if (!photoBadges.length) photoBadges.push({tone: 'green', text: '사진 ' + pe + '/' + maxE + ' · ' + pi + '/' + maxI + ' — 제한 이내 [R-31]'});
+    if (pe > maxE || pi > maxI) photoNote = '<div class="warn-line">사진이 너무 많아요 — 결과보고서를 더 적어 주세요 (행사 ' + pe + '/' + maxE + ' · 물품 ' + pi + '/' + maxI + ')</div>';
+    else photoNote = '<div class="ok-line">🟢 사진 ' + pe + '/' + maxE + ' · ' + pi + '/' + maxI + ' — 알맞아요</div>';
   }
-  html += '<details class="step" ' + stepAttr('report') + '><summary><span class="num">6</span><span class="name">결과보고서</span>' +
-    (report ? badge(evalDoc(ev, report).tone, evalDoc(ev, report).label) : badge('gray', '미작성')) +
-    '<span class="sumline">' + (report ? '사진 ' + pe + '/' + maxE + ' · ' + pi + '/' + maxI : '') + ' · 기한 ' + fmtMD(s.settlementDeadline) + '</span><span class="chev">▾</span></summary><div class="body">' +
+  html += '<details class="step" ' + stepAttr('closing') + '><summary><span class="num">3</span><span class="name">결산</span>' +
+    docPairBadge(ev, closing, report) +
+    '<span class="sumline" data-live-step="closing">' + (s.budgetTotal ? '지출 ' + fmtNum(s.receiptsSum) + '원 · 차이 ' + (cmpPct > 0 ? '+' : '') + cmpPct + '%' : '') + '</span><span class="chev">▾</span></summary><div class="body">' +
+    '<div class="ws-summary">' +
+      '<div class="ws-sum-box"><span>예산</span><b>' + fmtNum(s.budgetTotal) + '</b></div>' +
+      '<div class="ws-sum-box"><span>지출</span><b>' + fmtNum(s.receiptsSum) + '</b></div>' +
+      '<div class="ws-sum-box remain"><span>남은 금액</span><b>' + fmtNum(s.remaining) + '</b></div>' +
+    '</div>' +
+    '<div class="row" style="margin:2px 0 6px">' + badge(varTone, s.budgetTotal ? ('예산 대비 ' + (cmpPct > 0 ? '+' : '') + cmpPct + '%' + (cmpWarn ? ' · 차이 큼' : ' · 괜찮음')) : '예산안 없음') +
+      badge('gray', '영수증 ' + receipts.length + '건 · ' + fmtNum(receiptsSum) + '원') + '</div>' +
+    '<div class="sub">① 결산안</div>' +
+    docHead(ev, '결산안', closing) +
+    (closing ? '<div class="row" style="margin:6px 0">' + (canEdit() ? '<button class="btn sm" onclick="App.buildClosingFromReceipts(\'' + closing.id + '\')">영수증 순서로 결산안 채우기</button>' : '') + '<span class="muted tiny">통장·영수증 순서 그대로</span></div>' + docGroupsEditor(closing, '결산안') : '<div class="muted small">결산안을 만들면 영수증 순서대로 자동으로 채울 수 있어요.</div>') +
+    (closing ? '<div class="row" style="margin-top:6px"><button class="btn sm" data-copy="doc:' + closing.id + '">📋 결산안 복사</button></div>' : '') +
+    '<div class="sub" style="margin-top:10px">② 결과보고서</div>' +
     docHead(ev, '결과보고서', report) +
     (report ? '<div class="grid2" style="margin-top:6px">' +
       '<label class="f"><span>행사 사진 (' + pe + '/' + maxE + ')</span><input type="number" min="0" data-ent="doc" data-id="' + report.id + '" data-field="photosEvent" value="' + pe + '"' + ro + ' oninput="App.onFieldInput(this)" onchange="App.rerender()"></label>' +
       '<label class="f"><span>물품 사진 (' + pi + '/' + maxI + ')</span><input type="number" min="0" data-ent="doc" data-id="' + report.id + '" data-field="photosItems" value="' + pi + '"' + ro + ' oninput="App.onFieldInput(this)" onchange="App.rerender()"></label></div>' +
-      badgeLines(photoBadges) +
+      photoNote +
       '<div class="row" style="margin-top:6px"><button class="btn sm" data-copy="doc:' + report.id + '">📋 결과보고서 복사</button></div>' : '') +
-    '</div></details>';
-
-  // ⑦ 공지
-  const nt = buildNotice(ev);
-  html += '<details class="step" ' + stepAttr('notice') + '><summary><span class="num">7</span><span class="name">공지</span>' +
-    '<span class="sumline">단톡방 공지문 · 3줄 요약</span><span class="chev">▾</span></summary><div class="body">' +
-    '<span class="fname">' + esc(stdPath(ev, '공지')) + '</span>' +
-    '<div class="grid2" style="margin-top:4px">' +
-      '<label class="f"><span>신청 방법·마감일</span><input type="text" placeholder="예: 단톡방 댓글로 12/20까지" data-ent="ev" data-id="' + ev.id + '" data-field="noticeDeadline" value="' + esc(mv(ev.noticeDeadline || '')) + '"' + ro + ' oninput="App.onFieldInput(this)"></label>' +
-      '<label class="f"><span>문의처</span><input type="text" placeholder="예: 담당 대의원" data-ent="ev" data-id="' + ev.id + '" data-field="noticeContact" value="' + esc(mv(ev.noticeContact || '')) + '"' + ro + ' oninput="App.onFieldInput(this)"></label>' +
+    '<div class="sub" style="margin-top:10px">③ 내보내기 · 인쇄</div>' +
+    '<div class="row ws-export-row">' +
+      '<button class="btn sm primary" id="btnWsExportCsv" onclick="App.exportCsv(false)"' + (canEdit() ? '' : ' disabled') + '>📊 엑셀(CSV)</button>' +
+      '<button class="btn sm" id="btnWsExportCsvMasked" onclick="App.exportCsv(true)">🔒 마스킹 엑셀(CSV)</button>' +
+      '<button class="btn sm" id="btnWsPrintReceipts" onclick="App.openPrintChooser()">🖨 영수증 A4 인쇄</button>' +
     '</div>' +
-    '<div class="sub">3줄 요약(카드뉴스)</div><div class="copybox" id="noticeSummary">' + esc(mv(nt.summary)) + '</div>' +
-    '<div class="sub">전체 공지문</div><div class="copybox" id="noticeFull">' + esc(mv(nt.full)) + '</div>' +
-    '<div class="row" style="margin-top:6px"><button class="btn sm primary" data-copy="notice-summary:' + ev.id + '">📋 3줄 요약 복사</button><button class="btn sm" data-copy="notice-full:' + ev.id + '">📋 전체 공지문 복사</button></div>' +
     '</div></details>';
 
-  html += commentCardHTML(ev);
+  // 확인·승인 코멘트는 접힌 한 줄로
+  const cCount = (st.comments || []).filter(c => c.eventId === ev.id).length;
+  html += '<details class="fold" id="foldComments"' + foldAttr('comments') + '><summary>💬 확인·승인 코멘트 (' + cCount + ')</summary><div class="body">' +
+    commentCardHTML(ev) + '</div></details>';
   return html;
 }
 
-/* ---------- 할 일 ---------- */
+/* ---------- 할 일 (v1.4.0 다이어트: ① 다가오는 마감 ② 내 할 일 추가 — 규칙 코드 숨김) ---------- */
 function allTasks(){
   const list = [];
   const rp = st.rulepack, hm = holidayMap(rp);
@@ -2029,42 +2038,77 @@ function allTasks(){
     const postDue = calcDeadlineDate(ev.endDate, rp.deadlines.settlement_report, hm);
     const preDone = !!(eff['기획안'] && eff['기획안'].submittedAt && eff['예산안'] && eff['예산안'].submittedAt);
     const postDone = !!(eff['결산안'] && eff['결산안'].submittedAt && eff['결과보고서'] && eff['결과보고서'].submittedAt);
-    list.push({key: ev.id + ':pre', eventId: ev.id, step: 'budget', title: ev.name + ' — 기획안·예산안 제출', dueDate: preDue, ruleId: 'R-01', done: preDone || !!st.taskDone[ev.id + ':pre'], src: preDone});
-    list.push({key: ev.id + ':post', eventId: ev.id, step: 'closing', title: ev.name + ' — 결산안·결과보고서 제출', dueDate: postDue, ruleId: 'R-02', done: postDone || !!st.taskDone[ev.id + ':post'], src: postDone});
-    list.push({key: ev.id + ':update', eventId: ev.id, step: 'plan', title: ev.name + ' — 사업 계획서 최신화', dueDate: calcDeadlineDate(ev.endDate, rp.deadlines.plan_update, hm), ruleId: 'R-03', done: !!st.taskDone[ev.id + ':update'], src: false});
+    list.push({key: ev.id + ':pre', eventId: ev.id, step: 'plan', what: '기획안·예산안 제출', title: ev.name + ' — 기획안·예산안 제출', dueDate: preDue, ruleId: 'R-01', done: preDone || !!st.taskDone[ev.id + ':pre'], src: preDone});
+    list.push({key: ev.id + ':post', eventId: ev.id, step: 'closing', what: '결산안·결과보고서 제출', title: ev.name + ' — 결산안·결과보고서 제출', dueDate: postDue, ruleId: 'R-02', done: postDone || !!st.taskDone[ev.id + ':post'], src: postDone});
+    list.push({key: ev.id + ':update', eventId: ev.id, step: 'plan', what: '사업 계획서 최신화', title: ev.name + ' — 사업 계획서 최신화', dueDate: calcDeadlineDate(ev.endDate, rp.deadlines.plan_update, hm), ruleId: 'R-03', done: !!st.taskDone[ev.id + ':update'], src: false});
     st.receipts.filter(r => r.eventId === ev.id).forEach(r => {
-      list.push({key: r.id + ':sign', eventId: ev.id, step: 'receipt', title: '영수증 서명 받기 · ' + r.receiptNo + ' ' + (r.merchant || ''), dueDate: calcDeadlineDate(r.paidDate, rp.deadlines.receipt_sign, hm), ruleId: 'R-05', done: !!r.signedAt || !!st.taskDone[r.id + ':sign'], src: !!r.signedAt});
-      list.push({key: r.id + ':ledger', eventId: ev.id, step: 'receipt', title: '전자장부 입력 · ' + r.receiptNo + ' ' + (r.merchant || ''), dueDate: calcDeadlineDate(r.paidDate, rp.deadlines.ledger_entry, hm), ruleId: 'R-05', done: !!r.ledgerEntered || !!st.taskDone[r.id + ':ledger'], src: !!r.ledgerEntered});
-      if (r.specialNote) list.push({key: r.id + ':special', eventId: ev.id, step: 'receipt', title: '특이사항 상세 페이지 인쇄 필요 · ' + r.receiptNo, dueDate: postDue, ruleId: 'R-21', done: !!st.taskDone[r.id + ':special'], src: false});
+      list.push({key: r.id + ':sign', eventId: ev.id, step: 'receipt', what: '영수증 서명 받기 · ' + (r.receiptNo || '') + ' ' + (r.merchant || ''), title: '영수증 서명 받기 · ' + r.receiptNo + ' ' + (r.merchant || ''), dueDate: calcDeadlineDate(r.paidDate, rp.deadlines.receipt_sign, hm), ruleId: 'R-05', done: !!r.signedAt || !!st.taskDone[r.id + ':sign'], src: !!r.signedAt});
+      list.push({key: r.id + ':ledger', eventId: ev.id, step: 'receipt', what: 'K-YOULIFE 전자장부 입력 · ' + (r.receiptNo || '') + ' ' + (r.merchant || ''), title: '전자장부 입력 · ' + r.receiptNo + ' ' + (r.merchant || ''), dueDate: calcDeadlineDate(r.paidDate, rp.deadlines.ledger_entry, hm), ruleId: 'R-05', done: !!r.ledgerEntered || !!st.taskDone[r.id + ':ledger'], src: !!r.ledgerEntered});
+      if (r.specialNote) list.push({key: r.id + ':special', eventId: ev.id, step: 'receipt', what: '특이사항 상세 페이지 인쇄 · ' + (r.receiptNo || ''), title: '특이사항 상세 페이지 인쇄 필요 · ' + r.receiptNo, dueDate: postDue, ruleId: 'R-21', done: !!st.taskDone[r.id + ':special'], src: false});
     });
   });
-  st.tasks.forEach(t => list.push({key: t.id, eventId: t.eventId || null, step: null, title: t.title, dueDate: t.dueDate, ruleId: '수동', done: !!t.done, src: false, manual: true}));
+  st.tasks.forEach(t => list.push({key: t.id, eventId: t.eventId || null, step: null, what: t.title, title: t.title, dueDate: t.dueDate, ruleId: '수동', done: !!t.done, src: false, manual: true}));
+  list.forEach(t => { const e = t.eventId ? eventById(t.eventId) : null; t.eventName = e ? e.name : ''; });
   return list;
 }
+function kyShortBadge(it){
+  const label = it.state === 'over' ? '기한 지남' : (it.state === 'today' ? '오늘 마감' : (it.state === 'soon' ? '마감 임박' : (it.state === 'ok' ? '여유' : '확인')));
+  return badge(it.tone, label);
+}
 function taskRowHTML(t, hm){
-  const tone = t.done ? 'gray' : (t.dueDate < todayStr() ? 'red' : (ddayLabel(t.dueDate, hm) !== '' && businessDaysUntil(t.dueDate, hm) <= 2 ? 'yellow' : 'blue'));
-  const chk = canEdit() ? '<button class="chk" onclick="App.toggleTask(\'' + t.key + '\')">' + (t.done ? '✓' : '') + '</button>' : '<span class="chk" aria-disabled="true">' + (t.done ? '✓' : '') + '</span>';
-  return '<div class="task' + (t.done ? ' done' : '') + '" data-task-key="' + esc(t.key) + '">' +
-    chk +
-    '<button class="tt" onclick="App.openTask(\'' + t.key + '\')">' + esc(t.title) + '</button>' +
-    '<span class="due">' + fmtMD(t.dueDate) + '(' + DOW_KR[dow(t.dueDate)] + ') ' + badge(tone, t.done ? '완료' : ddayLabel(t.dueDate, hm), 'style="font-size:11px"') + '</span></div>';
+  const tone = t.done ? 'gray' : (t.dueDate < todayStr() ? 'red' : ((businessDaysUntil(t.dueDate, hm) !== null && businessDaysUntil(t.dueDate, hm) <= 2) ? 'yellow' : 'blue'));
+  const label = t.done ? '완료' : ddayLabel(t.dueDate, hm);
+  const locked = t.done && t.src;
+  const chk = (canEdit() && !locked)
+    ? '<button class="chk" data-task-chk="' + esc(t.key) + '" onclick="App.toggleTask(\'' + esc(t.key) + '\')" aria-label="' + (t.done ? '완료 취소' : '완료로 표시') + '">' + (t.done ? '✓' : '') + '</button>'
+    : '<span class="chk" data-task-chk="' + esc(t.key) + '" aria-disabled="true">' + (t.done ? '✓' : '') + '</span>';
+  const what = t.what || t.title;
+  const inner = '<span class="task-what">' + esc(what) + '</span>' + (t.eventName ? '<span class="task-where">' + esc(t.eventName) + '</span>' : '');
+  const title = t.eventId ? '<button class="tt" onclick="App.openTask(\'' + esc(t.key) + '\')">' + inner + '</button>' : '<div class="tt">' + inner + '</div>';
+  const del = (t.manual && canEdit()) ? '<button class="task-del" data-task-del="' + esc(t.key) + '" onclick="App.deleteTask(\'' + esc(t.key) + '\')" aria-label="할 일 삭제" title="할 일 삭제">✕</button>' : '';
+  return '<div class="task' + (t.done ? ' done' : '') + '" data-task-key="' + esc(t.key) + '">' + chk + title +
+    '<span class="due">' + fmtMD(t.dueDate) + '(' + DOW_KR[dow(t.dueDate)] + ') ' + badge(tone, label) + '</span>' + del + '</div>';
 }
 function viewTasks(){
-  const hm = holidayMap(st.rulepack), today = todayStr(), weekEnd = addDays(today, 7);
+  const hm = holidayMap(st.rulepack), today = todayStr();
   const tasks = allTasks();
-  const open = tasks.filter(t => !t.done);
-  const overdue = open.filter(t => t.dueDate < today).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  const week = open.filter(t => t.dueDate >= today && t.dueDate <= weekEnd).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  const later = open.filter(t => t.dueDate > weekEnd).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  const done = tasks.filter(t => t.done).sort((a, b) => b.dueDate.localeCompare(a.dueDate));
+  const open = tasks.filter(t => !t.manual && !t.done).sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
+  const done = tasks.filter(t => !t.manual && t.done).sort((a, b) => String(b.dueDate).localeCompare(String(a.dueDate)));
+  const mine = tasks.filter(t => t.manual);
+  const kys = kYoulifeSummary();
+  const kyOrder = { over: 0, today: 1, soon: 2, ok: 3, none: 4 };
+  const kyPending = kys.items.filter(x => !x.done).slice().sort((a, b) => (kyOrder[a.state] - kyOrder[b.state]) || String(a.deadline || '').localeCompare(String(b.deadline || '')) || ((Number(a.row.seq) || 0) - (Number(b.row.seq) || 0)));
   let html = canEdit() ? '' : readOnlyBanner();
-  html += '<div class="card tight"><div class="row">' + badge('blue', '오늘 ' + today) + badge(overdue.length ? 'red' : 'gray', '기한 지남 ' + overdue.length) + badge(week.length ? 'yellow' : 'gray', '이번 주 ' + week.length) + badge('green', '완료 ' + done.length) + '</div></div>';
-  if (canEdit()) html += '<div class="card tight"><div class="row"><input type="text" id="newTaskTitle" placeholder="할 일 직접 추가 (예: 영수증 사본 복사)" class="grow"><input type="date" id="newTaskDue" value="' + today + '" style="width:140px;flex:0 0 140px"><button class="btn sm primary" onclick="App.addTask()">＋</button></div></div>';
-  else html += '<div class="card tight tiny muted">👁 읽기 전용 — 새 할 일 추가와 완료 처리는 편집자·관리자만 할 수 있습니다.</div>';
-  const sec = (title, arr) => arr.length ? '<h2 class="sec">' + title + ' (' + arr.length + ')</h2><div class="card">' + arr.map(t => taskRowHTML(t, hm)).join('') + '</div>' : '';
-  html += sec('기한 지남', overdue) + sec('오늘 · 이번 주', week) + sec('다음', later);
-  if (!overdue.length && !week.length && !later.length) html += '<div class="card"><div class="empty">오늘·이번 주에 할 일이 없습니다. 행사를 등록하면 기한 할 일이 자동으로 생깁니다.</div></div>';
-  if (done.length) html += '<details class="fold"><summary>완료 (' + done.length + ')</summary><div class="body">' + done.slice(0, 60).map(t => taskRowHTML(t, hm)).join('') + '</div></details>';
+
+  // ① 다가오는 마감
+  html += '<h2 class="sec" id="secUpcoming">다가오는 마감</h2><div class="card task-card" id="upcomingCard">';
+  if (open.length) html += open.map(t => taskRowHTML(t, hm)).join('');
+  else html += '<div class="empty task-empty">🎉 지금 챙길 마감이 없어요.</div>';
+  if (kyPending.length) {
+    html += '<div class="ky-summary-row" id="kyPendingSummary">' +
+      '<span class="ky-ico">📒</span>' +
+      '<div class="grow"><div class="task-what">K-YOULIFE 전자장부에 아직 입력하지 않은 항목 ' + kyPending.length + '건</div>' +
+      '<div class="task-where">기한 지남 ' + kys.red + '건' + (kys.yellow ? ' · 오늘/임박 ' + kys.yellow + '건' : '') + ' — 아래에서 펼쳐 ☐를 누르면 완료돼요</div></div>' +
+      badge(kys.red ? 'red' : (kys.yellow ? 'yellow' : 'green'), '대기 ' + kyPending.length + '건') +
+      '</div>';
+    html += '<details class="fold mini-fold" id="foldKyPending"><summary>K-YOULIFE 입력 대기 목록 (' + kyPending.length + '건)</summary><div class="body">' +
+      kyPending.map(it => { const r = it.row;
+        return '<div class="ky-item" data-ky-item="' + esc(r.id) + '">' +
+          (canEdit() ? '<button class="ky-chk" data-ky-toggle="' + esc(r.id) + '" onclick="App.toggleKYoulife(\'' + esc(r.id) + '\')" title="K-YOULIFE 입력 완료 1탭">☐</button>' : '') +
+          '<span class="grow tiny muted ky-item-note">' + esc(r.date || '') + ' · ' + esc(mv(r.bankNote || r.category || '')) + '</span>' +
+          '<b class="mono tiny">' + fmtNum(r.amount) + '</b>' + kyShortBadge(it) + '</div>'; }).join('') +
+      '</div></details>';
+  }
+  html += '</div>';
+  if (done.length) html += '<details class="fold" id="foldDoneTasks"' + foldAttr('donetasks') + '><summary>완료한 마감 (' + done.length + ')</summary><div class="body">' + done.slice(0, 60).map(t => taskRowHTML(t, hm)).join('') + '</div></details>';
+
+  // ② 내 할 일 추가
+  html += '<h2 class="sec" id="secMyTasks">내 할 일 추가</h2><div class="card" id="myTaskCard">';
+  if (canEdit()) html += '<div class="row task-add-row"><input type="text" id="newTaskTitle" class="grow" placeholder="할 일을 적어 주세요" onkeydown="if(event.key===\'Enter\'){App.addTask();}"><input type="date" id="newTaskDue" value="' + today + '" aria-label="마감일"><button class="btn sm primary" id="btnAddTask" onclick="App.addTask()">＋ 추가</button></div>';
+  if (mine.length) html += '<div class="my-task-list">' + mine.slice().sort((a, b) => (Number(a.done) - Number(b.done)) || String(a.dueDate).localeCompare(String(b.dueDate))).map(t => taskRowHTML(t, hm)).join('') + '</div>';
+  else html += '<div class="muted small" style="margin-top:6px">' + (canEdit() ? '아직 내가 적은 할 일이 없어요. 위에 적고 [＋ 추가]를 누르면 돼요.' : '적어 둔 할 일이 없어요.') + '</div>';
+  if (!canEdit()) html += '<div class="tiny muted" style="margin-top:4px">👁 읽기 전용 — 할 일 추가·완료는 편집자·관리자만 할 수 있어요.</div>';
+  html += '</div>';
   return html;
 }
 
@@ -2312,7 +2356,7 @@ function presetEventsEditorHTML(){
 function ledgerListHTML(){
   const rows = ledgerSorted();
   if (!rows.length) return '';
-  let h = '<details class="fold" id="foldLedger"' + foldAttr('ledger') + '><summary>📒 전자장부 전체 보기 (' + rows.length + '행 · 행사명 · 통장내역 · 금액)</summary><div class="body">';
+  let h = '<details class="fold" id="foldLedger"' + foldAttr('ledger') + '><summary>📒 전자장부 전체 보기 (' + rows.length + '행)</summary><div class="body">';
   rows.forEach((r, i) => {
     const mm = duesMismatch(r);
     const kyDone = isKYoulifeDoneRow(r);
@@ -2327,7 +2371,7 @@ function ledgerListHTML(){
         (r.lateFlag ? ' <span class="badge red">기한미준수</span>' : '') +
         (mm ? ' <span class="badge yellow" data-dues-warn="' + esc(r.id) + '">🟡 예상 ' + fmtNum(mm.expected) + '원 불일치</span>' : '') +
       '</span>' +
-      '<span class="badge ' + ky.tone + '" data-ky-badge="' + esc(r.id) + '">' + esc(ky.text) + '</span>' +
+      '<span class="badge ' + ky.tone + '" data-ky-badge="' + esc(r.id) + '">' + esc(ky.state === 'over' ? '기한 지남' : (ky.state === 'today' ? '오늘 마감' : (ky.state === 'soon' ? '마감 임박' : (ky.state === 'ok' ? '여유' : ky.text)))) + '</span>' +
       '<b class="mono small">' + fmtNum(r.amount) + '</b>' +
       '</div>';
   });
@@ -2335,15 +2379,132 @@ function ledgerListHTML(){
   return h;
 }
 
+
+function auditMissingList(){
+  const out = [];
+  lateItems().forEach(x => {
+    const step = x.step || (x.type === '영수증' ? 'receipt' : 'plan');
+    out.push({ tone: 'red', kind: x.type === '문서' ? '문서' : x.type, text: x.name, note: (x.date ? '보낸 날 ' + fmtMD(x.date) : '') + (x.deadline ? ' · 기한 ' + fmtMD(x.deadline) + ' 초과' : ''), eventId: x.eventId || null, step: step });
+  });
+  st.events.forEach(ev => {
+    st.receipts.filter(r => r.eventId === ev.id).sort((a, b) => (String(a.paidDate || '') + String(a.receiptNo || '')).localeCompare(String(b.paidDate || '') + String(b.receiptNo || ''))).forEach(r => {
+      const notes = checkReceipt(r, ev).filter(n => n.tone !== 'green');
+      if (notes.length) out.push({ tone: notes[0].tone === 'red' ? 'red' : 'yellow', kind: '영수증', text: (r.receiptNo || '번호 없음') + ' ' + (r.merchant || ''), note: cleanRuleText(notes[0].text), eventId: ev.id, step: 'receipt' });
+      if (!r.signedAt) out.push({ tone: 'yellow', kind: '서명', text: (r.receiptNo || '') + ' ' + (r.merchant || ''), note: '담당 대의원 서명이 아직 없어요', eventId: ev.id, step: 'receipt' });
+      if (!r.ledgerEntered) out.push({ tone: 'yellow', kind: '장부', text: (r.receiptNo || '') + ' ' + (r.merchant || ''), note: 'K-YOULIFE 전자장부에 아직 넣지 않았어요', eventId: ev.id, step: 'receipt' });
+      if (r.lateFlag) out.push({ tone: 'red', kind: '영수증', text: (r.receiptNo || '') + ' ' + (r.merchant || ''), note: '기한이 지나 제출한 영수증이에요', eventId: ev.id, step: 'receipt' });
+    });
+  });
+  return out;
+}
 function viewAudit(){
   const sum = summarize();
-  const rp = st.rulepack;
+  const lt = ledgerTotals();
+  const miss = auditMissingList();
   let html = canEdit() ? '' : readOnlyBanner();
+
+  // ① 입출금·잔액 한눈에
+  html += '<section class="diet-sec" id="secMoney"><h2 class="sec">입출금·잔액 한눈에</h2>' +
+    '<div class="card audit-money-card" id="auditMoneyCard"><div class="audit-nums">' +
+      '<div class="audit-num income" data-audit-num="income"><span>총수입</span><b>' + fmtNum(lt.income) + '</b><small>원</small></div>' +
+      '<div class="audit-num expense" data-audit-num="expense"><span>총지출</span><b>' + fmtNum(lt.expense) + '</b><small>원</small></div>' +
+      '<div class="audit-num balance" data-audit-num="balance"><span>남은 잔액</span><b>' + fmtNum(lt.balance) + '</b><small>원</small></div>' +
+    '</div>' +
+    '<div class="tiny muted audit-foot">' + (lt.bankMatch === null ? '전자장부 ' + lt.rows + '행 · 통장 잔액은 아직 입력하지 않았어요' : (lt.bankMatch ? '🟢 전자장부 ' + lt.rows + '행 · 통장 잔액 ' + fmtNum(lt.bankBalance) + '원과 일치해요' : '🔴 전자장부 ' + lt.rows + '행 · 통장 잔액 ' + fmtNum(lt.bankBalance) + '원과 달라요')) + '</div></div></section>';
+
+  // ② 영수증 빠진 것만 체크
+  html += '<section class="diet-sec" id="secMissing"><h2 class="sec">영수증 빠진 것만 체크</h2>' +
+    '<div class="card audit-missing-card" id="auditMissingCard">' +
+    '<div class="row audit-miss-head">' + (miss.length ? badge('red', '챙길 것 ' + miss.length + '건') : badge('green', '빠진 것 없음')) +
+      badge(sum.lateCount ? 'red' : 'gray', '기한 미준수 ' + sum.lateCount + '건') + '</div>';
+  if (!miss.length) html += '<div class="ok-line audit-ok">✓ 빠진 영수증·기한 미준수·서명/장부 누락이 없어요.</div>';
+  else miss.forEach(x => {
+    html += '<div class="missing-row" data-missing-kind="' + esc(x.kind) + '">' + badge(x.tone, x.kind) +
+      '<div class="grow"><div class="missing-text">' + esc(x.text) + '</div>' + (x.note ? '<div class="tiny muted">' + esc(x.note) + '</div>' : '') + '</div>' +
+      (x.eventId ? '<button class="btn sm missing-open" onclick="App.openEventStep(\'' + x.eventId + '\',\'' + (x.step || 'plan') + '\')">열기 ›</button>' : '') + '</div>';
+  });
+  html += '</div></section>';
+
+  // ③ 엑셀/인쇄 내려받기 (딱 3개)
+  html += '<section class="diet-sec" id="secExport"><h2 class="sec">엑셀/인쇄 내려받기</h2>' +
+    '<div class="card audit-export-card" id="auditExportCard"><div class="row audit-export-row">' +
+      '<button class="btn sm primary" id="btnAuditExportCsv" onclick="App.exportCsv(false)"' + (canEdit() ? '' : ' disabled') + '>📊 엑셀(CSV)</button>' +
+      '<button class="btn sm" id="btnAuditExportCsvMasked" onclick="App.exportCsv(true)">🔒 마스킹 엑셀(CSV)</button>' +
+      '<button class="btn sm" id="btnAuditPrintReceipts" onclick="App.openPrintChooser()">🖨 영수증 A4 인쇄</button>' +
+    '</div><div class="tiny muted" style="margin-top:4px">엑셀 파일은 윈도우 Excel에서 한글이 깨지지 않는 형식이에요.</div></div></section>';
+
+  // 전자장부 전체 보기 — 접힌 한 줄
+  html += ledgerListHTML();
+  return html;
+}
+
+function auditComments(){ return (st.comments || []).filter(c => c.eventId === '__audit__'); }
+function auditCommentCardHTML(){
+  const cs = auditComments();
+  let h = '<div class="card" id="auditCommentsCard"><div class="row"><b>💬 감사 의견 · 지적 코멘트</b>' + badge('gray', '의견: 전 역할 · 감사 판정: 회장·총무부장·대의원') + '</div>';
+  if (!cs.length) h += '<div class="muted small" style="margin-top:4px">아직 감사 의견이 없습니다. 예: “영수증 12-14-01 재촬영 필요 · 예산안 변경 승인 확인”</div>';
+  cs.forEach(c => {
+    h += '<div class="comment-item" data-audit-comment="' + esc(c.id) + '"><div class="row nowrap"><b class="small">' + esc(c.author || '익명') + '</b>' + badge('gray', c.roleLabel || c.role || '') + '<span class="spacer"></span><span class="tiny muted mono">' + esc(c.createdAt || '') + '</span></div><div class="small" style="margin-top:2px">' + esc(c.text || '') + '</div></div>';
+  });
+  if (perm('comment')) {
+    h += '<div class="row" style="margin-top:6px;align-items:flex-start"><textarea id="auditCommentText" rows="2" placeholder="감사 의견·지적 (예: 영수증 1건 누락 의심 · 예산안 변경 승인 확인 필요)" style="flex:1;min-width:140px"></textarea><button class="btn sm primary" id="btnAddAuditComment" onclick="App.addAuditComment()">💬 감사 의견 남기기</button></div>';
+  }
+  h += '</div>';
+  return h;
+}
+
+/* ---------- 설정 ---------- */
+function ruleInput(label, path, value, type){
+  const ro = canAdmin() ? '' : ' disabled';
+  return '<label class="f"><span>' + esc(label) + '</span><input type="' + (type || 'text') + '" data-ent="rule" data-path="' + path + '" value="' + esc(value) + '"' + ro + ' oninput="App.onRuleInput(this)"></label>';
+}
+function duesCohortEditorHTML(){
+  const map = duesMap();
+  const keys = Object.keys(map);
+  const ro = canAdmin() ? '' : ' disabled';
+  let h = '<div class="tiny muted" style="margin-bottom:4px">학번 이름과 1인당 금액을 자유롭게 추가·수정·삭제할 수 있습니다. 다른 학과에서도 그대로 씁니다 (예: 26학번 150,000원 → 부부 2인 합산 300,000원).</div>';
+  if (!keys.length) h += '<div class="muted small">등록된 학번이 없습니다. 아래 ＋ 학번 추가로 만드세요.</div>';
+  keys.forEach(k => {
+    h += '<div class="row cohort-row" data-cohort-key="' + esc(k) + '" style="margin-bottom:4px">' +
+      '<input type="text" class="cohort-label" value="' + esc(k) + '" placeholder="예: 27학번"' + ro + ' onchange="App.renameCohort(this)" data-old-key="' + esc(k) + '">' +
+      '<input type="number" class="cohort-amount" value="' + (Number(map[k]) || 0) + '" min="0" inputmode="numeric"' + ro + ' oninput="App.setCohortAmount(this)" data-key="' + esc(k) + '" aria-label="' + esc(k) + ' 1인당 회비">' +
+      '<span class="muted small">원 / 1인</span>' +
+      (canAdmin() ? '<button class="btn sm ghost" data-cohort-del="' + esc(k) + '" onclick="App.delCohort(this.dataset.cohortDel)">✕</button>' : '') +
+      '</div>';
+  });
+  if (canAdmin()) h += '<div class="row" style="margin-top:4px"><input type="text" id="newCohortLabel" placeholder="새 학번 (예: 27학번)"><input type="number" id="newCohortAmount" placeholder="1인당 금액" min="0" inputmode="numeric" style="max-width:140px"><button class="btn sm primary" id="btnAddCohort" onclick="App.addCohort()">＋ 학번 추가</button></div>';
+  h += '<div class="tiny muted" id="duesCohortNote" style="margin-top:4px">현재 ' + keys.length + '개 학번 · ' + keys.map(k => esc(k) + ' ' + fmtNum(map[k]) + '원').join(' · ') + '</div>';
+  return h;
+}
+
+function myRoleCardHTML(){
+  const c = collabState(); const rm = roleMeta();
+  return '<div class="card tight role-card" id="myRoleCard">' +
+    '<div class="row"><b>👤 내 직책</b>' + badge(rm.badge, c.roleLabel || rm.label) + '<span class="spacer"></span><span class="small muted">' + esc(c.displayName || c.email || '') + '</span></div>' +
+    '<div class="tiny muted" style="margin-top:4px">' + esc(c.orgName || c.orgId || '') + (c.orgName || c.orgId ? ' · ' : '') + '팀과 함께 쓰고 있어요. 직책·권한 변경은 ' + esc(adminLabel()) + '에게 부탁하세요.</div>' +
+    '</div>';
+}
+function financeToolsFoldHTML(){
+  let h = '<details class="fold" id="foldFinanceTools"><summary>💰 회비·예산 입력 (고급)</summary><div class="body">' +
+    '<div class="tiny muted" style="margin-bottom:6px">학생회비 수입 입력 · 학번별 회비 현황 · K-YOULIFE 입력 현황 · 특별예산 · 연간 배분 · 주요 행사 배분표 · 통장 CSV 대조입니다.</div>';
+  h += incomeFormHTML();
+  h += duesCardHTML();
+  h += kYoulifeCardHTML();
+  h += specialBudgetCardHTML();
+  h += allocationCardHTML();
+  h += presetEventsCardHTML();
+  h += '<div class="card tight" id="bankCsvCard"><div class="row"><button class="btn sm" id="btnBankCsv" onclick="App.pickBankCsv()">🏦 통장 CSV 불러오기</button><span class="tiny muted">은행 CSV(거래일·적요·입금·출금·잔액)를 장부와 1:1 대조합니다.</span></div>' + bankReconHTML() + '</div>';
+  h += '</div></details>';
+  return h;
+}
+
+function auditToolsFoldHTML(){
+  const sum = summarize();
+  const rp = st.rulepack;
+  let html = '<div class="tiny muted" style="margin-bottom:6px">감사 일정 만들기 · 제출 파일철 체크 · 판정 기록 · 감사 의견 · 문서 제출 상태입니다.</div>';
   html += '<div class="card"><div class="row">' + badge(sum.lateWarn ? 'red' : 'green', '기한 미준수 ' + sum.lateCount + '건 / 기준 ' + sum.lateLimit + '건 초과') + (sum.lateWarn ? badge('red', '감사 판정 경고 위험 [R-29]') : badge('green', '경고 기준 아님 [R-29]')) + '</div>' +
     (sum.lateItems.length ? '<div class="sub">기한 미준수 내역</div>' + sum.lateItems.map(x => '<div class="kv"><span>' + esc(x.type) + ' · ' + esc(x.name) + '</span><b>' + esc(x.date) + ' <span class="muted">기한 ' + esc(x.deadline) + '</span></b></div>').join('') : '') +
     '<div class="tiny muted" style="margin-top:4px">발신 문서·영수증·장부 기한 미준수 ' + sum.lateLimit + '건 초과 시 감사 판정 ‘경고’ [사무 p.15]</div></div>';
-
-  html += ledgerSummaryHTML();
 
   const na = nextAudit();
   if (na) html += '<div class="card tight"><div class="row">' + badge('blue', '다음 감사') + '<b>' + esc(na.name) + '</b><span class="spacer"></span><b>' + ddayLabel(na.submitDate, holidayMap(rp)) + '</b><span class="muted small">자료 제출 ' + fmtFull(na.submitDate) + ' ' + na.submitStart + '</span></div></div>';
@@ -2390,49 +2551,11 @@ function viewAudit(){
   });
   html += '<div class="sub">제출 철 공통 체크</div><div class="tiny muted">컬러 인쇄 + 배경 그래픽 필수(전자장부·발신문서) [R-37] · 글자색 검은/푸른색 · 스테이플러 금지, 클립 사용 [R-35] · 통장 사본은 첫 페이지(서약서)부터 [R-39] · 항시 제출: ' + esc((rp.audit.alwaysSubmit || []).join(', ')) + '</div></div>';
   html += '<div class="card"><div class="sub">감사 판정 승계</div><div class="tiny muted">영점 = 양호 · 주의 ' + rp.penalty.cautionToWarning + '회 = 경고 1회 · 경고 ' + rp.penalty.warningsToResign + '회 = 권고 사퇴(원칙) · 경고 ' + rp.penalty.warningsToImpeach + '회 = 탄핵(원칙) · 우수 1회 = 1회 조치 차감</div></div>';
-  return html;
+  return '<details class="fold" id="foldAuditTools"><summary>🕵️ 감사 일정·판정 (고급)</summary><div class="body">' + html + '</div></details>';
 }
 
-function auditComments(){ return (st.comments || []).filter(c => c.eventId === '__audit__'); }
-function auditCommentCardHTML(){
-  const cs = auditComments();
-  let h = '<div class="card" id="auditCommentsCard"><div class="row"><b>💬 감사 의견 · 지적 코멘트</b>' + badge('gray', '의견: 전 역할 · 감사 판정: 회장·총무부장·대의원') + '</div>';
-  if (!cs.length) h += '<div class="muted small" style="margin-top:4px">아직 감사 의견이 없습니다. 예: “영수증 12-14-01 재촬영 필요 · 예산안 변경 승인 확인”</div>';
-  cs.forEach(c => {
-    h += '<div class="comment-item" data-audit-comment="' + esc(c.id) + '"><div class="row nowrap"><b class="small">' + esc(c.author || '익명') + '</b>' + badge('gray', c.roleLabel || c.role || '') + '<span class="spacer"></span><span class="tiny muted mono">' + esc(c.createdAt || '') + '</span></div><div class="small" style="margin-top:2px">' + esc(c.text || '') + '</div></div>';
-  });
-  if (perm('comment')) {
-    h += '<div class="row" style="margin-top:6px;align-items:flex-start"><textarea id="auditCommentText" rows="2" placeholder="감사 의견·지적 (예: 영수증 1건 누락 의심 · 예산안 변경 승인 확인 필요)" style="flex:1;min-width:140px"></textarea><button class="btn sm primary" id="btnAddAuditComment" onclick="App.addAuditComment()">💬 감사 의견 남기기</button></div>';
-  }
-  h += '</div>';
-  return h;
-}
-
-/* ---------- 설정 ---------- */
-function ruleInput(label, path, value, type){
-  const ro = canAdmin() ? '' : ' disabled';
-  return '<label class="f"><span>' + esc(label) + '</span><input type="' + (type || 'text') + '" data-ent="rule" data-path="' + path + '" value="' + esc(value) + '"' + ro + ' oninput="App.onRuleInput(this)"></label>';
-}
-function duesCohortEditorHTML(){
-  const map = duesMap();
-  const keys = Object.keys(map);
-  const ro = canAdmin() ? '' : ' disabled';
-  let h = '<div class="tiny muted" style="margin-bottom:4px">학번 이름과 1인당 금액을 자유롭게 추가·수정·삭제할 수 있습니다. 다른 학과에서도 그대로 씁니다 (예: 26학번 150,000원 → 부부 2인 합산 300,000원).</div>';
-  if (!keys.length) h += '<div class="muted small">등록된 학번이 없습니다. 아래 ＋ 학번 추가로 만드세요.</div>';
-  keys.forEach(k => {
-    h += '<div class="row cohort-row" data-cohort-key="' + esc(k) + '" style="margin-bottom:4px">' +
-      '<input type="text" class="cohort-label" value="' + esc(k) + '" placeholder="예: 27학번"' + ro + ' onchange="App.renameCohort(this)" data-old-key="' + esc(k) + '">' +
-      '<input type="number" class="cohort-amount" value="' + (Number(map[k]) || 0) + '" min="0" inputmode="numeric"' + ro + ' oninput="App.setCohortAmount(this)" data-key="' + esc(k) + '" aria-label="' + esc(k) + ' 1인당 회비">' +
-      '<span class="muted small">원 / 1인</span>' +
-      (canAdmin() ? '<button class="btn sm ghost" data-cohort-del="' + esc(k) + '" onclick="App.delCohort(this.dataset.cohortDel)">✕</button>' : '') +
-      '</div>';
-  });
-  if (canAdmin()) h += '<div class="row" style="margin-top:4px"><input type="text" id="newCohortLabel" placeholder="새 학번 (예: 27학번)"><input type="number" id="newCohortAmount" placeholder="1인당 금액" min="0" inputmode="numeric" style="max-width:140px"><button class="btn sm primary" id="btnAddCohort" onclick="App.addCohort()">＋ 학번 추가</button></div>';
-  h += '<div class="tiny muted" id="duesCohortNote" style="margin-top:4px">현재 ' + keys.length + '개 학번 · ' + keys.map(k => esc(k) + ' ' + fmtNum(map[k]) + '원').join(' · ') + '</div>';
-  return h;
-}
 function viewSettings(){
-  const rp = st.rulepack, hm = holidayMap(rp);
+  const rp = st.rulepack;
   const lt = ledgerTotals();
   const orgMasked = effectiveMask() ? maskState(st).org : st.org;
   const editRo = canEdit() ? '' : ' disabled';
@@ -2440,13 +2563,25 @@ function viewSettings(){
   html += inviteNoticeHTML();
   const c0 = collabState();
   const joined0 = !!(c0.configured && c0.uid && c0.role && c0.role !== 'pending' && !c0.sim);
-  /* v1.3.0: 맨 위 = 초간단 카드들 — 받는 분은 [🔑 승인번호로 시작하기], 회장님은 [📨 초대장 만들기] */
-  if (canAdmin() && joined0) html += inviteMakerCardHTML();
-  if (canAdmin() && joined0) html += teamManageCardHTML(); // v1.3.2: 📨 초대장 만들기 바로 아래 👥 팀원 관리 (직책·권한 한 번에 변경)
-  html += pinJoinCardHTML();
-  if (canAdmin() && !joined0) html += inviteMakerCardHTML();
-  html += updateCardHTML();
-  html += backupCardHTML(); // v1.3.4: 찾기 쉬운 1클릭 전체 백업·복원 + 예비 주소
+  const adm = canAdmin();
+  /* v1.4.0 4탭 다이어트 — 기본으로 보이는 카드는 딱 4장 (관리자 기준) */
+  if (adm) {
+    html += inviteMakerCardHTML();   // 1 📨 초대장 만들기
+    html += teamManageCardHTML();    // 2 👥 팀원 관리
+    html += backupCardHTML();        // 3 🛡️ 백업·복원 (+ 예비 주소)
+    html += updateCardHTML();        // 4 🔄 최신 버전 새로고침
+  } else if (joined0) {
+    html += myRoleCardHTML();
+    html += updateCardHTML();
+  } else {
+    html += pinJoinCardHTML();
+    html += updateCardHTML();
+  }
+
+  /* ⚙️ 고급 설정 (숨김) — 기본 접힘. 복잡한 도구는 전부 여기 안에 */
+  html += '<details class="fold advanced-fold" id="foldAdvanced"' + foldAttr('advanced') + '><summary>⚙️ 고급 설정 (숨김)</summary><div class="body">' +
+    '<div class="tiny muted" style="margin-bottom:6px">평소에는 열 필요 없어요. 팀 공유(Firebase) 연결 · 규칙팩 · 공휴일 · 조직도 · AI 키 · 구 백업 · 표시 · 회비·예산 입력 · 감사 일정 도구가 모두 여기 있어요.</div>' +
+    collabFoldHTML();
   html += '<details class="fold" id="foldRule"><summary>🧩 규칙팩 (범용 · JSON)</summary><div class="body">' +
     (canAdmin() ? '' : '<div class="tiny muted" id="ruleReadOnlyNote" style="margin-bottom:6px">🔒 규칙팩 수정·가져오기·기본값 복원은 관리자(회장)만 할 수 있습니다. (현재: ' + esc(roleMeta().label) + ')</div>') +
     '<div class="tiny muted" style="margin-bottom:6px">학과명·기한·회비·금지 품목·감사 시기만 바꾸면 다른 학과 학생회에도 그대로 씁니다. 바꾸면 즉시 반영·자동 저장됩니다.</div>' +
@@ -2474,8 +2609,6 @@ function viewSettings(){
     '<div class="formrow" style="margin-top:6px">' + ruleInput('신입생 기본 회비 (defaultFreshmanDues)', 'defaultFreshmanDues', rp.defaultFreshmanDues, 'number') + ruleInput('재학년수 기준 (studyYears · 연간 배분 ÷)', 'studyYears', rp.studyYears, 'number') + '</div>' +
     '<div class="sub">🎯 주요 행사 프리셋 (presetEvents · 원클릭 행사 추가)</div>' +
     presetEventsEditorHTML() +
-    '<div class="sub">🎁 특별예산 편성 (specialBudgets)</div>' +
-    specialBudgetCardHTML() +
     '<div class="formrow">' + ruleInput('금지 매장 키워드 (쉼표)', 'receipts.forbiddenMerchantKeywords', (rp.receipts.forbiddenMerchantKeywords || []).join(', ')) + ruleInput('함께 확인할 마트 키워드', 'receipts.forbiddenWithMartKeyword', (rp.receipts.forbiddenWithMartKeyword || []).join(', ')) + '</div>' +
     '<div class="sub">감사 종류·시기</div>' + (rp.audit.kinds || []).map((k, i) => '<div class="formrow"><label class="f"><span>' + esc(k.name) + ' 시기</span><input type="text" data-ent="rule" data-path="audit.kinds.' + i + '.windows" value="' + esc((k.windows || []).join(', ')) + '" oninput="App.onRuleInput(this)"></label></div>').join('') +
     '<div class="row" style="margin-top:8px"><button class="btn sm" onclick="App.exportRulepack()">⬇ 규칙팩 JSON 내보내기</button>' + (canAdmin() ? '<button class="btn sm" onclick="App.importRulepack()">⬆ 규칙팩 JSON 가져오기</button><button class="btn sm" onclick="App.resetRulepack()">기본값 복원</button>' : '') + '</div>' +
@@ -2510,7 +2643,7 @@ function viewSettings(){
       '<div class="tiny muted" id="aiKeyReadOnlyNote">🔒 키 저장·삭제는 편집자·관리자만 할 수 있습니다.</div>') +
     '</div></details>';
 
-  html += '<details class="fold" id="foldBackup"><summary>💾 백업·복원 (JSON · 민감정보 분리)</summary><div class="body">' +
+  html += '<details class="fold" id="foldBackup"><summary>💾 구 백업·복원 (JSON · 민감정보 분리)</summary><div class="body">' +
     (canAdmin() ?
     '<div class="kv"><span>통장 잔액 (대조용)</span><span style="display:flex;gap:6px;align-items:center"><input type="number" style="width:130px" placeholder="예: 2088646" data-ent="settings" data-f="bankBalance" value="' + (st.settings.bankBalance === null ? '' : st.settings.bankBalance) + '" oninput="App.onBankBalance(this)">' + '<span id="bankBadge" class="badge ' + (lt.bankMatch === null ? 'gray' : lt.bankMatch ? 'green' : 'red') + '">' + (lt.bankMatch === null ? '미입력' : lt.bankMatch ? '전자장부 합계와 일치' : '불일치') + '</span></span></div>' +
     '<div class="row" style="margin-top:8px">' +
@@ -2534,26 +2667,22 @@ function viewSettings(){
     '<div class="row" style="margin-bottom:8px"><span style="flex:1">다크 모드</span><button class="btn sm" onclick="App.toggleTheme()">' + (st.settings.dark ? '켜짐 🌙' : '꺼짐 ☀️') + '</button></div>' +
     '<div class="row"><span style="flex:1">🔒 마스킹 뷰 (조직도 이름·연락처·계좌를 ○○○·**** 로 표시)</span><button class="btn sm" onclick="App.toggleMaskView()">' + (st.settings.maskView ? '켜짐' : '꺼짐') + '</button></div>' +
     '</div></details>';
-
-  /* v1.3.0: 복잡한 설정은 [⚙️ 고급 설정 (회장님·개발자용)] <details> 기본 접힘 안으로 — firebaseConfig·로그인·규칙 복사·직위 관리·팀원 관리·역할 미리보기 */
-  html += '<details class="fold" id="foldAdvanced"' + foldAttr('advanced') + '><summary>⚙️ 고급 설정 (회장님·개발자용)</summary><div class="body">' +
-    '<div class="tiny muted" style="margin-bottom:6px">Firebase 직접 연결 · 이메일/Google 로그인 · 규칙 복사 · 직위 관리 · 팀원 역할 관리 · 역할 미리보기는 여기 있어요. 평소에는 안 열어도 됩니다.</div>' +
-    collabFoldHTML() +
-    '</div></details>';
+  html += financeToolsFoldHTML() + auditToolsFoldHTML() + '</div></details>';
   html += '<div class="card tiny muted" style="text-align:center">학생회 자동화 ' + APP_VERSION + ' · 로컬 저장(localStorage) · 팀 공유는 내 Firebase(Spark 무료)로 직접 연결 · 광고·추적 없음 · 오프라인 동작</div>';
   return html;
 }
+
 
 /* ---------- 온보딩·모달·인쇄 ---------- */
 /* v1.2.3 ④ 설정 상단 — 최신 버전으로 새로고침 카드 */
 function updateCardHTML(){
   return '<div class="card tight update-card" id="updateCard">' +
     '<div class="row" style="justify-content:space-between;margin-bottom:6px">' +
-      '<span class="small"><b>🔄 앱 새로고침</b> <span class="badge blue" id="updateVersionBadge">' + APP_VERSION + '</span></span>' +
+      '<span class="small"><b>🔄 최신 버전 새로고침</b> <span class="badge blue" id="updateVersionBadge">' + APP_VERSION + '</span></span>' +
       '<span class="tiny muted" id="updateHint">' + (swState.updateAvailable ? '🆕 새 버전이 있어요 — 아래 버튼을 눌러 주세요' : '새 버전이 나오면 자동으로 알려 드려요') + '</span>' +
     '</div>' +
-    '<button class="btn primary block" id="btnSettingsRefresh" onclick="App.forceUpdateApp()" aria-label="최신 버전으로 새로고침 · 최신 버전 확인" title="최신 버전으로 새로고침" aria-busy="false">🔄 최신 버전으로 새로고침</button>' +
-    '<div class="tiny muted" style="margin-top:5px">행사·장부·팀 공유 설정 · 테마 등 이 기기에 저장된 자료는 그대로 두고 <b>앱 파일·캐시만</b> 새로 받아요. <b>서버에 200 OK가 확인될 때만</b> 바꾸고, 오프라인·서버 장애(404) 때는 지금 앱을 그대로 둬요.</div>' +
+    '<button class="btn primary block" id="btnSettingsRefresh" onclick="App.forceUpdateApp()" aria-label="최신 버전으로 새로고침 · 최신 버전 확인" title="최신 버전으로 새로고침" aria-busy="false">🔄 새로고침</button>' +
+    '<div class="tiny muted" style="margin-top:5px">자료는 그대로, <b>앱 파일만</b> 새로 받아요 (서버 200 OK일 때만).</div>' +
     '</div>';
 }
 /* v1.3.4 ④ 설정 — 찾기 쉬운 1클릭 전체 백업·복원 + 예비 주소 (관리자·로컬 모드) */
@@ -2563,21 +2692,21 @@ function backupCardHTML(){
   const fbOk = !!fbUrl && validateFallbackUrl(fbUrl).ok;
   return '<div class="card backup-card" id="backupCard">' +
     '<div class="row" style="justify-content:space-between;margin-bottom:6px">' +
-      '<span class="small"><b>🛡️ 전체 백업·복원</b> <span class="badge blue" id="backupVersionBadge">' + APP_VERSION + '</span></span>' +
-      '<span class="tiny muted" id="backupHint">1번 누르면 파일 1개로 전부 저장</span>' +
+      '<span class="small"><b>🛡️ 백업·복원 (+ 예비 주소)</b> <span class="badge blue" id="backupVersionBadge">' + APP_VERSION + '</span></span>' +
+      '<span class="tiny muted" id="backupHint">JSON 1개로 전부 저장</span>' +
     '</div>' +
     '<div class="row backup-actions">' +
       '<button class="btn primary grow" id="btnFullBackup" onclick="App.exportFullBackup()" title="장부·행사·회비·할일·설정을 JSON 파일 1개로 저장">💾 전체 백업 (JSON)</button>' +
       '<button class="btn grow" id="btnFullRestore" onclick="App.importFullBackup()" title="백업 JSON 파일을 골라 그대로 되돌리기">📂 백업 불러오기</button>' +
     '</div>' +
-    '<label class="row backup-opt" for="chkBackupCollab"><input type="checkbox" id="chkBackupCollab"><span class="tiny muted">🔐 팀 연결 설정(firebaseConfig)도 함께 담기 — 민감 정보라 기본은 꺼 둬요 (Gemini 키는 어느 쪽에도 담지 않아요)</span></label>' +
-    '<div class="sub">🌐 예비 주소 (선택 · 주 서버가 404·정지일 때 대신 열 주소)</div>' +
+    '<label class="row backup-opt" for="chkBackupCollab"><input type="checkbox" id="chkBackupCollab"><span class="tiny muted">🔐 팀 연결 설정도 함께 담기 (기본 꺼짐 · Gemini 키는 빼요)</span></label>' +
+    '<div class="sub">🌐 예비 주소 (서버가 막힐 때 대신 열 주소 · 선택)</div>' +
     '<div class="row">' +
       '<input type="url" id="fallbackUrlInput" class="grow" inputmode="url" placeholder="https://... (비워 두면 안 씀)" value="' + esc(fbUrl) + '" autocomplete="off" spellcheck="false" onkeydown="if(event.key===\'Enter\'){App.saveFallbackUrl();}">' +
       '<button class="btn sm primary" id="btnSaveFallback" onclick="App.saveFallbackUrl()">💾 저장</button>' +
       (fbUrl ? '<button class="btn sm" id="btnClearFallback" onclick="App.clearFallbackUrl()">지우기</button>' : '') +
     '</div>' +
-    '<div class="tiny muted" id="fallbackNote" style="margin-top:4px">' + (fbOk ? '✅ 예비 주소 저장됨 — 오프라인 배너의 [예비 주소로 열기]로 열 수 있어요.' : 'https:// 로 시작하는 주소만 저장돼요. 비워 두면 이 기능은 쓰지 않아요.') + '</div>' +
+    '<div class="tiny muted" id="fallbackNote" style="margin-top:4px">' + (fbOk ? '✅ 예비 주소 저장됨 — 오프라인 배너의 [예비 주소로 열기]로 열 수 있어요.' : '') + '</div>' +
     '</div>';
 }
 function onboardingHTML(){
@@ -3598,7 +3727,7 @@ function inviteMakerCardHTML(){
     h += '<div class="invite-maker-local" id="pinInviteLocalNote" data-state="' + (restoring ? 'restoring' : 'local') + '">' +
       (restoring
         ? '🔄 회장님 로그인 세션을 이어서 여는 중이에요… 잠시만 기다려 주세요. '
-        : '먼저 아래 [회장님 로그인 · 연결]에서 로그인하시면 승인번호를 만들 수 있어요. ') +
+        : '승인번호를 만들려면 회장님 로그인이 필요해요. ') +
       '<button type="button" class="btn sm" id="btnOpenAdminConnect" onclick="App.openCollab()">⚙️ 회장님 로그인 · 연결 열기</button></div>' +
       '</div>';
     return h;
@@ -3685,7 +3814,7 @@ function teamManageCardHTML(){
   const selfUid = String(c.uid || '');
   let h = '<div class="card hero-card team-manage-card" id="teamManageCard">' +
     '<div class="hero-title">👥 팀원 관리</div>' +
-    '<div class="hero-sub">직책과 권한을 <b>한 번에</b> 바꿔요 — <b>변경</b>을 누르면 상대방 화면에 바로 적용됩니다.</div>';
+    '<div class="hero-sub">직책·권한을 <b>한 번에</b> 바꿔요. <b>변경</b>을 누르면 상대방 화면에 바로 적용됩니다.</div>';
   if (!ms.length) {
     h += '<div class="tiny muted" id="teamManageEmpty">아직 팀원이 없습니다. 위 [📨 초대장 만들기]로 승인번호를 보내면 여기에 나타납니다.</div></div>';
     return h;
@@ -3889,11 +4018,28 @@ function pendingView(){
 }
 
 /* ---------- 모달/렌더 ---------- */
+function printChooserHTML(){
+  const rows = [];
+  st.events.forEach(ev => {
+    st.receipts.filter(r => r.eventId === ev.id).sort((a, b) => (String(a.paidDate || '') + String(a.receiptNo || '')).localeCompare(String(b.paidDate || '') + String(b.receiptNo || ''))).forEach(r => rows.push({r: r, ev: ev}));
+  });
+  let h = '<div class="sheet" id="printChooserSheet"><h3>🖨 인쇄할 영수증 고르기</h3>';
+  if (!rows.length) h += '<div class="muted small">아직 등록한 영수증이 없어요.</div>';
+  rows.forEach(x => {
+    h += '<button type="button" class="btn print-pick-row" data-print-pick="' + esc(x.r.id) + '" onclick="App.pickPrintReceipt(\'' + esc(x.r.id) + '\')">' +
+      '<span class="badge blue mono">' + esc(x.r.receiptNo || '번호 없음') + '</span>' +
+      '<span class="grow print-pick-name">' + esc(mv(x.r.merchant || '')) + '</span>' +
+      '<b class="mono">' + fmtNum(x.r.amount) + '원</b><span class="muted">🖨</span></button>';
+  });
+  h += '<div class="row" style="margin-top:10px;justify-content:flex-end"><button class="btn" id="btnClosePrintChooser" onclick="App.closeModal()">닫기</button></div></div>';
+  return h;
+}
 function renderModal(){
   const m = $('modal');
   if (!st.onboarded) { m.classList.remove('hidden'); m.innerHTML = onboardingHTML(); return; }
   if (ui.modal === 'newEvent') { m.classList.remove('hidden'); m.innerHTML = newEventModalHTML(); return; }
   if (ui.modal === 'editEvent') { m.classList.remove('hidden'); m.innerHTML = editEventModalHTML(); return; }
+  if (ui.modal === 'printChooser') { m.classList.remove('hidden'); m.innerHTML = printChooserHTML(); return; }
   m.classList.add('hidden'); m.innerHTML = '';
 }
 function renderPrint(){
@@ -4059,7 +4205,7 @@ function setUpdateBusy(busy){
   const sb = document.getElementById('btnSettingsRefresh');
   if (sb) {
     sb.disabled = !!busy; sb.setAttribute('aria-busy', busy ? 'true' : 'false');
-    sb.textContent = busy ? '⏳ 확인 중…' : '🔄 최신 버전으로 새로고침';
+    sb.textContent = busy ? '⏳ 확인 중…' : '🔄 새로고침';
   }
 }
 
@@ -4247,17 +4393,34 @@ function copyTextFor(key){
   return res;
 }
 
+function refreshStepSummary(){
+  if (!st || ui.tab !== 'events' || !ui.eventId) return;
+  const ev = eventById(ui.eventId); if (!ev) return;
+  const s = summarizeEvent(ev); const eff = effectiveDocs(ev.id);
+  const budget = eff['예산안'], closing = eff['결산안'];
+  const qp = document.querySelector('[data-live-step="plan"]');
+  if (qp) qp.textContent = (budget ? fmtNum(docAmount(budget)) + '원' : (Number(ev.budgetPlanned) ? fmtNum(ev.budgetPlanned) + '원(계획)' : '')) + ' · 기한 ' + fmtMD(s.planDeadline);
+  const qr = document.querySelector('[data-live-step="receipt"]');
+  if (qr) { const rs = st.receipts.filter(r => r.eventId === ev.id); const un = rs.filter(r => !r.signedAt).length; const nl = rs.filter(r => !r.ledgerEntered).length;
+    qr.textContent = rs.length ? '서명 남음 ' + un + ' · 장부 미입력 ' + nl : '아직 등록한 영수증이 없어요'; }
+  const qc = document.querySelector('[data-live-step="closing"]');
+  if (qc) { const closingAmt = closing ? docAmount(closing) : 0; const hasC = !!(closing && closingAmt > 0); const cmpTotal = hasC ? s.closingTotal : s.receiptsSum;
+    const cmpPct = s.budgetTotal > 0 ? round1((cmpTotal - s.budgetTotal) / s.budgetTotal * 100) : 0;
+    qc.textContent = s.budgetTotal ? '지출 ' + fmtNum(s.receiptsSum) + '원 · 차이 ' + (cmpPct > 0 ? '+' : '') + cmpPct + '%' : ''; }
+}
 function refreshLive(){
   document.querySelectorAll('[data-live^="grpTotal:"]').forEach(el => { const p = el.dataset.live.split(':'); const d = docById(p[1]); if (d) el.textContent = '소계 ' + fmtNum(groupTotal(d.payload.expenseItems[+p[2]])); });
   document.querySelectorAll('[data-live^="docTotal:"]').forEach(el => { const d = docById(el.dataset.live.split(':')[1]); if (d) el.textContent = fmtNum(docAmount(d)) + '원'; });
   document.querySelectorAll('[data-live^="rcTotal:"]').forEach(el => { const r = receiptById(el.dataset.live.split(':')[1]); if (r) el.textContent = fmtNum(receiptAmountFromLines(r)) + '원'; });
-  document.querySelectorAll('[data-live^="rcBadges:"]').forEach(el => { const r = receiptById(el.dataset.live.split(':')[1]); if (r) el.innerHTML = badgeLines(checkReceipt(r, eventById(r.eventId))); });
+  document.querySelectorAll('input[data-ent="rc"][data-field="amount"]').forEach(el => { const r = receiptById(el.dataset.id); if (!r) return; if (document.activeElement !== el) el.value = r.amount || 0; });
+  document.querySelectorAll('[data-live^="rcBadges:"]').forEach(el => { const r = receiptById(el.dataset.live.split(':')[1]); if (!r) return; const list = checkReceipt(r, eventById(r.eventId)); const bad = list.filter(b => b.tone !== 'green'); if (bad.length) { el.className = 'badge-list'; el.innerHTML = badgeLines(cleanBadges(bad)); } else { el.className = 'ok-line'; el.textContent = '🟢 확인할 것이 없어요'; } });
   const ws = $('wsRemain');
   if (ws && ui.eventId) { const s = summarizeEvent(eventById(ui.eventId)); ws.innerHTML = '<span>예산 ' + fmtNum(s.budgetTotal) + ' − 지출 ' + fmtNum(s.receiptsSum) + ' =</span><b>남은 예산 ' + fmtNum(s.remaining) + '원</b>'; }
   const bb = $('bankBadge');
   if (bb) { const lt = ledgerTotals(); bb.className = 'badge ' + (lt.bankMatch === null ? 'gray' : lt.bankMatch ? 'green' : 'red'); bb.textContent = lt.bankMatch === null ? '미입력' : lt.bankMatch ? '전자장부 합계와 일치' : '불일치'; }
   refreshBudgetLive();
   refreshKYoulifeLive();
+  refreshStepSummary();
   updateHeader();
 }
 function refreshKYoulifeLive(){
@@ -4654,10 +4817,28 @@ const App = {
     if (!title) { toast('할 일 내용을 입력하세요'); return; }
     st.tasks.push({id: uid(st, 't'), title, dueDate: due || todayStr(), done: false, manual: true, eventId: null}); save(); render();
   },
+  deleteTask(key){
+    if (!guard('edit')) return;
+    const before = st.tasks.length;
+    st.tasks = st.tasks.filter(t => t.id !== key);
+    if (st.tasks.length === before) return;
+    delete st.taskDone[key];
+    save(); render(); toast('할 일을 삭제했어요');
+  },
   openTask(key){
     const t = allTasks().find(x => x.key === key); if (!t || !t.eventId) return;
     ui.tab = 'events'; ui.eventId = t.eventId; if (t.step) ui.openSteps.add(t.step);
     render(); window.scrollTo(0, 0);
+  },
+  openEventStep(id, step){
+    if (!eventById(id)) return;
+    ui.tab = 'events'; ui.eventId = id; if (step) ui.openSteps.add(step);
+    render();
+    const el = document.querySelector('details.step[data-step="' + step + '"]');
+    if (el) {
+      const y = el.getBoundingClientRect().top + window.pageYOffset - 92;
+      try { window.scrollTo({top: y < 0 ? 0 : y, behavior: 'auto'}); } catch (e) { try { window.scrollTo(0, y < 0 ? 0 : y); } catch (e2) {} }
+    } else window.scrollTo(0, 0);
   },
   createAudit(){
     if (!guard('edit')) return;
@@ -5050,6 +5231,8 @@ const App = {
     fr.readAsDataURL(file);
   },
   openPrint(rcId){ ui.printReceipt = rcId; renderPrint(); },
+  openPrintChooser(){ if (!st.receipts.length) { toast('인쇄할 영수증이 없어요'); return; } ui.modal = 'printChooser'; renderModal(); },
+  pickPrintReceipt(rcId){ ui.modal = null; renderModal(); this.openPrint(rcId); },
   closePrint(){ ui.printReceipt = null; renderPrint(); },
   doPrint(){ window.print(); },
 

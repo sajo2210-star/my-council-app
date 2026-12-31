@@ -1,20 +1,17 @@
-# 학생회 자동화 v1.3.4 — 정적 PWA (학생회 사업·예산·감사 관리 + Firebase 팀 공유)
+# 학생회 자동화 v1.4.0 — 정적 PWA (4탭 다이어트 · 학생회 사업·예산·감사 관리 + Firebase 팀 공유)
 
 > 정본 근거: `work/student_council_ocr/student_council_automation_blueprint.md`, `work/student_council_ocr/student_council_rules_and_forms.md`
 > 미라클(`@choiuyeong340`)과 의논한 실무 포인트(실수 3가지·아이디어 5가지·2026 사업 3건 역검증)를 규정·K-YOULIFE 필드와 합쳐 넣었다.
 
 **유지비 0원 · 서버 없음 · 로컬 저장(localStorage) 기본 · 규칙팩 JSON 분리 · 오프라인 동작**
-**v1.3.4 추가: 오프라인 우선(Cache-First) · 1클릭 전체 백업/복원 · 예비 주소** — 주 서버(GitHub Pages)가 404·5xx·오프라인·정지여도 이미 설치한 사람은 **캐시로 앱을 100% 그대로 열고 조회·작업**한다. `sw.js` 를 **Cache-First(Stale-While-Revalidate)** 로 바꿔 캐시에 정상 응답이 있으면 즉시 반환하고 조용히 최신본을 확인하되, **`res.ok && res.status === 200`(HTML 은 `content-type: text/html`) 일 때만 캐시를 교체**해 404/5xx 오류 페이지로 정상 캐시를 절대 덮어쓰지 않는다. `🔄 최신 버전으로 새로고침` 은 **서버에 200 OK(진짜 HTML)가 확인될 때만** 캐시를 바꾸도록 안전 가드를 넣었다(오프라인·404·500·비HTML 200 이면 캐시를 지우지 않고 친절 토스트만). 주 서버 장애·오프라인 시 헤더 아래 **조용한 배너 `📡 오프라인 모드로 계속 쓸 수 있어요`** (+ 등록한 예비 주소가 있으면 **`예비 주소로 열기 ↗`** 버튼). `④ 설정` 상단 **`🛡️ 전체 백업·복원`** 카드에 **`💾 전체 백업 (JSON)` / `📂 백업 불러오기`** 1클릭 버튼과 **예비 주소(Fallback URL)** 입력칸(기본 빈 칸 · `https://` 검증). `firebaseConfig` 는 체크해야 포함(기본 제외) · Gemini 키는 어느 쪽에도 담기지 않는다.
-**v1.3.3 추가: 1줄 짧은 초대 링크** — 우영님 “링크는 최소한으로 줄이고 깔끔하면 좋겠다” · “QR 코드 없이 짧은 단축 링크 (1줄 깔끔!)만”. 카톡 초대장의 긴 링크(`?join=…&code=…#cfg=…` 500자 안팎)를 무료 단축 서비스 **is.gd JSON API**(`https://is.gd/create.php?format=json&url=…`)로 줄여 **`링크: https://is.gd/xxxxxx` 1줄**로 바꿨다(실측: `Access-Control-Allow-Origin: *` → GitHub Pages 정적 앱의 브라우저 `fetch` 그대로 동작 · 301 `Location` 이 원래 링크의 `#cfg=<base64url>` 해시까지 그대로 보존 → 받는 사람 앱의 기존 승인번호 자동 채움 그대로 동작 · `format=simple` 은 CORS 헤더 없음 · tinyurl 은 ACAO=`https://tinyurl.com` 만 허용이라 미사용). 카톡 초대장 문구는 **`[팀] 초대장 / 직위 / 승인번호 / 링크: https://is.gd/… / (링크 누르고 이름+번호만 입력하면 끝!)` 5줄 초슬림**으로. 실패·오프라인(6초 타임아웃) 시 기존 긴 링크(`#cfg=`)로 **자동 폴백** + 카드 아래 작은 안내 1줄 `단축 링크 연결이 잠시 안 돼 기본 링크로 만들었어요.` · 한 번 만든 단축 링크는 `invites/{pin}.shortUrl`(선택 저장 · `firestore.rules` `inviteValid()` 는 추가 필드 허용 → **규칙 수정 없음**) · `c.shortLinks` 캐시 · `ui.lastPinInvite.shortUrl` 에 저장해 방금 만든 카드·활성 초대장 목록 `[📋 복사]` 에서 **다시 호출하지 않고 재사용** · 목록에 `🔗 https://is.gd/…` 1줄 표시 · 만드는 동안 버튼 `⏳ 짧은 링크 만드는 중…` 잠금 · `verify_v133_shortlink.py` **38/38 PASS** · `sw.js CACHE_NAME = my-council-app-v1.3.3`**
-**v1.3.2 수정+추가: ① 읽기 전용(viewer) 권한 오류 배지 수정 — `회장비서`(`viewer`, `canAudit:false`)로 승인번호 입장하면 화면·자료는 모두 정상인데 헤더 동기화 칩만 `🔴 권한 오류`로 표시되던 문제. 원인은 `firebase/firestore.rules` 의 `members/{uid}` 읽기 조건(`본인 || isAdmin || canAudit`)인데 `subscribeData()` 가 모든 역할에 `members` 컬렉션 전체 목록을 구독해 `permission-denied` 가 나고 `onErr → handleCollabError` 가 상태를 `error` 로 덮은 것. 이제 `members` 목록 구독은 `canAdmin() || canAuditRole()`(회장·총무부장·대의원 또는 `canAudit:true`)일 때만 시작하고 일반 열람은 본인 문서(`subscribeMember`)만 구독한다(역할이 viewer↔대의원/회장으로 바뀌면 자동 재구독/해제). `members` 목록에서만 `permission-denied` 가 나면 전체 상태(🟢 실시간 동기화 중)를 `🔴 권한 오류` 로 덮지 않도록 방어(다른 컬렉션의 권한 오류는 기존대로 표시) · ② **`👥 팀원 관리` 카드** — 회장(`canAdmin()`) 화면 ④ 설정 상단 `📨 초대장 만들기` 바로 아래에서 팀원별 **직책(입력·`rolePresets` 목록) + 권한(5종: 편집 가능(총무급)·열람·의견·감사(대의원급)·열람·의견(부회장급)·열람·자동 마스킹(교수님급)·회장(관리자)) + [변경] 버튼 1번** → `organizations/{orgId}/members/{uid}` 를 **`updateDoc` 한 번**으로 `role · roleLabel · roleName · presetKey · canAudit · maskSensitive · status:'active'` 즉시 갱신 → 상대방 기기는 `subscribeMember` 실시간 구독으로 **새로고침 없이 바로** 새 직책·권한 적용 · 없는 직책 이름은 `rolePresets` 에 자동 추가+`organizations/{orgId}.rolePresets` 동기화 · 본인(회장) 스스로 강등/삭제 차단 · `verify_v130_pin.py` 88/88 PASS(신규 V그룹 23항목) · `sw.js CACHE_NAME = my-council-app-v1.3.2` · `firebase/firestore.rules` 규칙 내용은 v1.3.0 그대로**
-**v1.3.1 핫픽스: 새로고침·재방문 뒤 저장된 로그인 세션 자동 복원 — v1.3.0 은 이메일·Google 로그인 회장(`c.uid` 저장·`authMode` '')이 새로고침하면 `init()` 의 자동 재연결 조건(`authMode==='anon' || !c.uid`)에 걸리지 않아 Firebase 가 열리지 않았고, 그 결과 `[✅ sajo2210@gmail.com님, 시작됐어요 · 회장 (관리자)]` 카드와 동시에 `📨 초대장 만들기` 카드가 실제 폼(직위 칩·입력칸·권한·만들기 버튼) 대신 `먼저 아래 [회장님 로그인 · 연결]에서 로그인하시면 승인번호를 만들 수 있어요` 안내로 되돌아갔다. 이제 `configured && config && !sim` 이면 로그인 방식과 무관하게 `startCollabAutoConnect()` 로 세션을 복원하고 auth 복원(uid 확정)·DB 준비 즉시 다시 렌더한다. 복원 중에는 카드에 `🔄 회장님 로그인 세션을 이어서 여는 중이에요…` 표시, 실패·로그아웃 상태에서만 로그인 안내. `[⚙️ 회장님 로그인 · 연결 열기]` 버튼은 `#foldAdvanced`·`#foldCollab` 두 `<details>` 를 모두 펼치고 `☁️ 팀 공유` 섹션으로 `scrollIntoView` + `summary` 포커스(기존 `window.scrollTo(0,0)` 때문에 화면 맨 위로 돌아가 안 열린 것처럼 보이던 문제 수정 · 세션이 끊긴 상태면 다시 연결 시도) · `verify_v130_pin.py` 에 재현 케이스 H(65/65 PASS) · `verify_v130_pin.py`·실서버 스모크 스크립트 버전 기대값 v1.3.1 · `sw.js CACHE_NAME = my-council-app-v1.3.1` · `firebase/firestore.rules` 규칙 내용은 v1.3.0 그대로
-**v1.3.0 추가: 초간단 승인번호 입장 — 받는 분은 `④ 설정` 맨 위 `🔑 승인번호로 시작하기` 카드에서 `[내 이름] + [승인번호 6자리]`만 넣고 `[시작하기]` → Firebase 익명 로그인(`signInAnonymously`) 뒤 `organizations/{orgId}/invites/{pin}` 확인 → `members/{uid}` 즉시 생성(`displayName · role · roleLabel · roleName · presetKey · canAudit · maskSensitive · inviteCode · joinedVia:'pin' · status:'active'`) → **승인 대기 없이 바로 그 직위로 업무 시작**(이메일·비밀번호 없음, 이후 세션 자동 복원) · 회장님은 맨 위 `📨 초대장 만들기` 한 카드(직위 칩/직접 입력 + 권한 4종 자동 선택 + 랜덤 숫자 6자리 승인번호 생성 → `invites/{pin}` 저장 → 카톡 붙여넣기용 초대장 문구 생성·복사 · 활성 목록 `[📋 복사] [취소]` · `admin`/`승인대기` 이름 차단) · **없는 직위 이름을 직접 입력하면 `settings.rolePresets`에 자동 추가 + `organizations/{orgId}.rolePresets` 즉시 동기화 + 초대 칩·⑤ 팀원 역할 관리·역할 미리보기에 바로 노출** · `firebaseConfig`·3단계 가이드·규칙 복사·이메일/Google 로그인·직위 관리·팀원 관리·역할 미리보기는 `⚙️ 고급 설정 (회장님·개발자용)` `<details>` 기본 접힘 안으로 정리 · `firebase/firestore.rules` v1.3.0(숫자 6자리 `^[0-9]{6}$` + 기존 `^[A-Z0-9]{4,12}$` 허용, role 등급·admin 금지·displayName·초대 문서 정확 일치 유지)**
-**v1.2.4 추가: 직위 지정 초대 → 자동 부여(`organizations/{orgId}/invites/{code}` + Firestore 규칙 서버 강제 · `admin` 직위 초대 절대 불가) · 범용 커스텀 직위(Role Preset) 추가·이름 수정·삭제(`settings.rolePresets` → `organizations/{orgId}.rolePresets` 동기화 · 회장은 이름만 수정 가능·권한/삭제 보호) · `③ 팀원 초대` 직위 칩(총무부장/부회장/교수님/대의원/승인대기(기본)) + `📋 [직위] 초대 링크 생성·복사`(`?join=&code=&role=<presetKey>#cfg=` · 이름 바꾼 커스텀 직위는 `&rl=<직위명>` UI 힌트) + 활성 초대 목록·취소(비활성화) · 초대 링크 진입 배너 `🎉 [총무부장] 직위로 초대받으셨어요! 이메일·비밀번호만 입력하면 바로 업무를 시작할 수 있어요.` · 3단계 Firebase 가이드 기본 접힘(`<details id="collabGuide">`, `▶ 새 팀을 처음 만드는 회장님만 펼쳐 보세요 (무료 Spark 요금제)`) · 하단 탭바 리디자인(SVG 라인 아이콘 + 라벨 2단 · 반투명 블러 바 · 활성 알약 · 탭바 버전 글씨 제거 — 버전은 푸터·④ 설정에 표시)**
-**v1.2.3 추가: 1탭 최신 버전 새로고침(헤더 `🔄` · ④ 설정 상단 `🔄 최신 버전으로 새로고침`) + 새 버전 자동 감지 배너(`visibilitychange`·SW `updatefound` → `🆕 새 버전이 있어요! [업데이트]`) + 하단 탭바 확대(15px·굵기 700·터치 높이 56px 이상·활성 탭 필+하단 바·탭바 66px) + 카피라이트 푸터(`© 2026 최우영 · 경남대학교 로컬크리에이터학과 학생자치회 · MIT License (오픈소스, 누구나 자유롭게 사용)`) · 새로고침은 `my-council-app-*` 캐시만 삭제하고 `localStorage`(행사·장부·`firebaseConfig`·테마)는 절대 건드리지 않음 · 오프라인은 캐시 유지+친절 토스트**
-**v1.2.2 수정: 다크모드 자동완성(`-webkit-autofill`) 글자 가독성 — iOS Safari·카톡 인앱에서 이메일·비밀번호 칸이 흰 배경 + 연회색 글자로 보이던 문제 해결 (`input[type=email]`·`input[type=password]` 테마 스타일 포함 · 다크: `var(--bg-input)` inset + `#f8fafc !important` + `color-scheme:dark`, 라이트: `#0f172a !important` + `color-scheme:light` · 플레이스홀더 `--placeholder` WCAG 대비) · `③ 팀원 초대` 링크 칸을 모바일에서도 한 줄 초슬림(48px · 가로 스크롤)으로 정리하고 [📋 초대 링크 복사]를 primary 버튼으로 바로 아래 배치 (복사되는 URL은 `?join=…&code=…#cfg=…` 원본 전체 그대로)**
-**v1.2.1 추가: 원클릭 자동 연결 초대 링크 — `?join=<orgId>&code=<inviteCode>#cfg=<base64url(JSON)>` (현재 기기의 firebaseConfig 7개 키를 URL 해시로만 전달 · 서버/Referrer 로그에 남지 않음 · 저장소 키 하드코딩 0 · 링크 한 번 누르면 설정·팀 ID·초대 코드가 자동 입력되고 Firebase 자동 연결 → 로그인 폼 바로 열림 · 잘못된 링크도 크래시 0 친절 안내 · 이미 로그인된 경우 계정 안내)**
-**v1.2.0 추가: A4 영수증 부착 양식 6줄 + 보조 증빙 2장 나란히(캡션) · 학번별 회비 규칙(`duesByCohort`)·`fiscalYear` 롤오버·`studyYears`·연간 배분 계산기 · 특별예산 편성(`specialBudgets`) · 주요 행사 6종 프리셋(`presetEvents`)+예산 배분표 · 전자장부/예산 배분표 Excel(CSV UTF-8 BOM) 원본/마스킹 · 통장 CSV 자동 대조 · K-YOULIFE 입력 마감 신호등 · 목적 및 취지 AI 추천글(BYO Gemini·템플릿·프롬프트 복사) · 5개 역할 RBAC 프리셋**
-**v1.1.0: 내 Firebase(Spark 무료, Firestore + Auth)만 붙여넣으면 켜지는 100% 범용 BYO 역할별 실시간 팀 공유**
+
+**v1.4.0 — 4탭 화면 다이어트 (초등학생도 한눈에)**
+- **행사 탭**: 7단계 → 딱 **3단계** — `1 계획·예산`(기획안+예산안 통합) · `2 영수증`(사진·금액·서명·장부) · `3 결산`(자동 합계 + 결산안·결과보고서 + 엑셀/A4 인쇄). `승인요청`·`공지` 단계는 화면에서 빼고 **저장 데이터는 그대로 보존**.
+- **할 일 탭**: `다가오는 마감` + `내 할 일 추가` **두 칸만**. 규칙 코드(`R-01` 등)는 화면에 안 보이고, K-YOULIFE 입력 대기는 쉬운 한글 요약 + 접힌 목록으로.
+- **감사 탭**: `입출금·잔액 한눈에`(총수입·총지출·남은 잔액 큰 숫자 3개) + `영수증 빠진 것만 체크` + `엑셀/인쇄 내려받기` 3버튼 + `전자장부 전체 보기`는 접힌 한 줄.
+- **설정 탭**: 기본 카드 **4장** — `📨 초대장 만들기` · `👥 팀원 관리` · `🛡️ 백업·복원 (+ 예비 주소)` · `🔄 최신 버전 새로고침`. 나머지 도구는 `⚙️ 고급 설정 (숨김)` 접힘 안에.
+- **그대로 보존**: 오프라인 우선 `sw.js`(`CACHE_NAME = my-council-app-v1.4.0`) · 404/500/오프라인 생존 · `🔄` 안전 가드 · Firebase 실시간 팀 공유 · 6자리 승인번호 입장 · 팀원 관리 · 백업/복원 · 기본 다크모드 · MIT 카피라이트 · 기존 `localStorage` 스키마 100% 호환.
+- 이전 버전의 상세 기록은 아래 **버전별 기록(1.00f 이하)** 과 각 절에 그대로 남아 있다.
 
 ---
 
@@ -30,7 +27,7 @@ work/my-council-app/
                              + v1.2.2 자동완성(-webkit-autofill) 다크/라이트 가독성·입력칸 email/password 테마 스타일·모바일 초대 링크 슬림
                              + v1.2.1 원클릭 초대 링크(`#cfg=` base64url 자동 적용·자동 연결·손상 링크 처리)
                              + v1.2.0 A4 6줄·회비/학년도 롤오버·연간 배분·특별예산·주요 행사 6종·CSV·통장 대조·K-YOULIFE·AI 추천글·5개 역할)
-  sw.js                      서비스워커 v1.3.4 (Cache-First·Stale-While-Revalidate · 캐시 my-council-app-v1.3.4 · 200 OK+text/html 일 때만 캐시 교체 · install 은 앱 셸 10개 모두 200 OK 필요 · SERVER_STATUS 메시지 · message SKIP_WAITING · activate 는 my-council-app-* 캐시만 정리)
+  sw.js                      서비스워커 v1.4.0 (Cache-First·Stale-While-Revalidate · 캐시 my-council-app-v1.4.0 · 200 OK+text/html 일 때만 캐시 교체 · install 은 앱 셸 10개 모두 200 OK 필요 · SERVER_STATUS 메시지 · message SKIP_WAITING · activate 는 my-council-app-* 캐시만 정리)
   manifest.webmanifest       PWA 설치 정보 (standalone, 아이콘 192/512/SVG)
   icons/icon-192.png, icon-512.png, icon.svg
   presets/
@@ -55,6 +52,9 @@ work/my-council-app/
                              전체 백업(민감정보 기본 제외·체크 시 포함·Gemini 키 미포함)→전체 비우기→복원 라운드트립·기기 연결 보존·
                              주 서버 404 정지 모사 새로고침 생존·배너+예비 주소 버튼·캐시 10개 보존(404 본문 미덮임)·🔄 안전 가드(404/500/비HTML 200)·
                              404 중 행사 등록·저장·재오픈·서버 복귀·완전 오프라인 생존·배너 자동 해제·콘솔/페이지 오류 0)
+  verify_v140_diet.py        v1.4.0 4탭 다이어트 검증 (정적 v1.4.0/sw.js · 행사 3단계 · 할 일 2칸·규칙 코드 비노출 · 감사 3요소 · 설정 4장+고급 접힘 ·
+                             기존 데이터(행사 3건·남은 예산 354,500원·영수증 5건·기한 미준수 2건) 보존 · 실사용 흐름(새 행사→계획·예산→영수증→결산→새로고침 유지 ·
+                             할 일 추가/완료/삭제 · 감사 숫자·빠진 것·엑셀/인쇄 · 설정 백업 라운드트립) · 404/오프라인 생존 · 390px 넘침 0 · 콘솔/페이지 오류 0)
   verify_v133_shortlink.py   v1.3.3 1줄 짧은 초대 링크 검증 (38개 항목: is.gd JSON API 실제 호출·CORS 실측·301 Location #cfg= 보존·
                              브라우저 fetch/이동 해시 유지·5줄 초슬림 문구·invites/{pin}.shortUrl 규칙 호환·재복사 재호출 0·
                              실패/잘못된 응답/오프라인 폴백+안내 1줄·캐시·loadInvites 수화·update({shortUrl})·390px 다크 넘침 0·오류 0)
@@ -77,6 +77,17 @@ work/my-council-app/
   LICENSE                    MIT License (© 2026 최우영)
   .nojekyll                  GitHub Pages 그대로 서빙용
 ```
+
+## 1.00f v1.4.0 — 4탭 화면 다이어트 (행사 3단계 · 할 일 2칸 · 감사 3요소 · 설정 4장)
+
+- **요청**: 우영님 “모든 프로그램은 간단하고, 한눈에 모든 것을 이해하고 움직이는 게 좋은 프로그램이다. 초등학생도 움직일 수 있게.” → 승인된 4탭 다이어트안 그대로 반영.
+- **행사**: `#view` 안 `details.step` 3개(`plan` 계획·예산 / `receipt` 영수증 / `closing` 결산). 계획·예산에 기획안·예산안을 합치고 목적·추천글 도우미(템플릿·AI)는 접힌 `mini-fold`. 영수증 카드는 금액·서명·장부·K-YOULIFE 토글·점검 배지를 유지(규칙 코드는 표시에서 제거). 결산에 예산/지출/남은 금액 3칸 요약 + 결산안 + 결과보고서 + `📊 엑셀(CSV)`·`🔒 마스킹 엑셀(CSV)`·`🖨 영수증 A4 인쇄`(영수증 고르기 모달 → A4 미리보기). 확인·승인 코멘트는 접힌 한 줄. `승인요청`·`공지`는 화면에서 제외하되 문서·문구 생성 함수와 기존 데이터는 그대로.
+- **할 일**: `다가오는 마감`(행사 마감일·할 일·체크) + `내 할 일 추가`(추가·완료·삭제). 규칙 코드(`R-01` 등) 미표시, K-YOULIFE 입력 대기는 “아직 입력하지 않은 항목 N건” 요약 + 접힌 목록(☐ 1탭 완료). `완료한 마감`은 접힘.
+- **감사**: `입출금·잔액 한눈에`(총수입·총지출·남은 잔액, 통장 잔액 일치 안내) · `영수증 빠진 것만 체크`(기한 미준수·영수증 점검·서명·장부 누락만, `열기 ›`로 해당 행사 단계 이동) · `엑셀/인쇄 내려받기` 3버튼 · `전자장부 전체 보기` 접힌 `<details>` 1줄. 회비·예산 입력·감사 일정/판정 도구는 `⚙️ 고급 설정 (숨김)` 안으로 이동해 기능은 그대로 유지.
+- **설정**: 기본 노출 카드 4장(`#inviteMakerCard` → `#teamManageCard` → `#backupCard` → `#updateCard`). `#foldAdvanced`(`⚙️ 고급 설정 (숨김)`)는 기본 접힘이며 `☁️ 팀 공유`·`🧩 규칙팩`·`📅 공휴일`·`👥 조직도`·`✨ AI 추천글`·`💾 구 백업·복원`·`🎨 표시`·`💰 회비·예산 입력 (고급)`·`🕵️ 감사 일정·판정 (고급)`을 담는다. 비관리자(연결된 팀원)는 `👤 내 직책` + `🔄 최신 버전 새로고침` + 고급 설정만.
+- **버전**: `APP_VERSION v1.4.0` · `index.html` 푸터 v1.4.0 · `sw.js CACHE_NAME = my-council-app-v1.4.0`(앱 셸 10개 그대로).
+- **검증**: `verify_v140_diet.py` — 정적 검사 · 정상 부팅/데이터 보존 · 행사 3단계 · 할 일 2칸(규칙 코드 0) · 감사 3요소/정확한 숫자/빠진 것 2건/엑셀·인쇄 · 설정 4장/고급 접힘/예비 주소/백업·복원 라운드트립 · 404/오프라인 생존 + `🔄` 안전 가드 · 실제 사용자 흐름(새 행사→단계 입력→영수증→결산 합계→새로고침 유지, 할 일 추가/완료/삭제) · 390px 다크 넘침 0 · 콘솔/페이지 오류 0.
+- **산출물**: `tool-results/pwa_council_v140_events_390_dark.png` · `pwa_council_v140_tasks_390_dark.png` · `pwa_council_v140_audit_390_dark.png` · `pwa_council_v140_settings_390_dark.png` · `pwa_council_v140_diet_results.json`
 
 ## 1.00e v1.3.4 — 오프라인 우선(Cache-First) · 1클릭 전체 백업/복원 · 예비 주소
 
@@ -388,6 +399,9 @@ cd work && ./pw my-council-app/verify_v123_refresh.py
 # v1.2.4 검증 (직위 지정 초대·자동 부여·커스텀 직위 추가/수정/삭제·3단계 가이드 기본 접힘·새 하단 탭바·
 # firestore.rules invites/멤버 생성 규칙·390/1280 넘침 0·콘솔/페이지 오류 0)
 cd work && ./pw my-council-app/verify_v124_role_invite.py
+
+# v1.4.0 검증 (4탭 다이어트: 행사 3단계·할 일 2칸·감사 3요소·설정 4장 · 데이터 보존 · 실사용 흐름 · 404/오프라인 생존 · 넘침 0·오류 0)
+cd work && ./pw my-council-app/verify_v140_diet.py
 
 # v1.3.4 검증 (오프라인 우선 Cache-First sw.js · 200 OK 가드 · ④ 설정 1클릭 전체 백업/복원 · 예비 주소 ·
 # 주 서버 404 정지 모사 생존 · 🔄 안전 가드 · 완전 오프라인 생존 · 백업 라운드트립 · 콘솔/페이지 오류 0)
